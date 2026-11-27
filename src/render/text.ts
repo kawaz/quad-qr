@@ -1,12 +1,12 @@
 // Module matrix -> text for a terminal: Unicode half blocks, two module rows per line, so modules come out roughly
 // square in a monospace font. Pure (no I/O).
 
-import type { Matrix } from "../qr/encode.ts";
-import { checkCount } from "./options.ts";
+import type { Matrix } from "../qr/layout.ts";
+
+/** Light border around the symbol, in modules (the minimum readers expect). */
+const QUIET_ZONE = 4;
 
 export type TextOptions = {
-  /** Light border around the symbol, in modules (default 4, the minimum readers expect). */
-  quietZone?: number;
   /**
    * Draw the light modules (border included) as blocks instead of the dark ones. Blocks show in the terminal's text
    * colour, so the default suits a light background and invert suits a dark one.
@@ -18,7 +18,7 @@ const GLYPH = [" ", "▀", "▄", "█"] as const; // none, upper half, lower ha
 
 /** One line per two module rows; every line ends with a newline. */
 export function toText(m: Matrix, options: TextOptions = {}): string {
-  const q = checkCount("quietZone", options.quietZone ?? 4, 0);
+  const q = QUIET_ZONE;
   const invert = options.invert ?? false;
   const side = m.size + 2 * q;
   // Ink at (r, c) of the bordered symbol; rows past the bottom edge count as light.

@@ -1,18 +1,18 @@
-// Spec of the renderers: text and SVG must carry exactly the module matrix (quiet zone included), so each test
-// parses the output back into modules and compares with the input. PNG (CLI side) is checked the same way through
-// an independent PNG decoder.
+// Spec of the renderers: text and SVG must carry exactly the module matrix (quiet zone of 4 included), so each test
+// parses the output back into modules and compares with the input. The PNG writer and the fingertip painting of the
+// measurement tools (scripts/lib/png.ts) are checked the same way.
 
 import { describe, expect, test } from "bun:test";
-import { PNG } from "pngjs";
-import { encodePng, paintCover, rasterize } from "../src/cli/png.ts";
-import { discCover } from "../src/quad/geometry.ts";
-import type { Matrix } from "../src/qr/encode.ts";
-import { encode } from "../src/qr/encode.ts";
-import { autoSegment } from "../src/qr/segments.ts";
+import { inflateSync } from "node:zlib";
+import type { Matrix } from "../src/qr/layout.ts";
+import { COVER_OFFSETS } from "../src/quad/geometry.ts";
 import { toSvg } from "../src/render/svg.ts";
 import { toText } from "../src/render/text.ts";
+import { encodePng, paintCover, rasterize } from "../scripts/lib/png.ts";
 
-const sample: Matrix = encode([autoSegment("render")], { ec: "M", version: 1 }).matrix;
+/** A 37-module matrix with an irregular pattern (the renderers do not care what the modules mean). */
+const sample: Matrix = { size: 37, modules: Uint8Array.from({ length: 37 * 37 }, (_, i) => (Math.imul(i, 2654435761) >>> 30) & 1) };
+const Q = 4;
 
 /** The matrix padded with q light modules on every side. */
 function bordered(m: Matrix, q: number): number[][] {
@@ -40,9 +40,9 @@ function parseText(text: string, invert: boolean): number[][] {
 describe("text", () => {
   // Two module rows per line; the size of a symbol plus border is odd, so the last line's lower half is past the
   // edge (drawn light) and is dropped before comparing.
-  test.each([0, 1, 4])("dark modules as blocks, quiet zone %i", (quietZone) => {
-    const rows = parseText(toText(sample, { quietZone }), false);
-    expect(rows.slice(0, sample.size + 2 * quietZone)).toEqual(bordered(sample, quietZone));
+  test("dark modules as blocks", () => {
+    const rows = parseText(toText(sample), false);
+    expect(rows.slice(0, sample.size + 2 * Q)).toEqual(bordered(sample, Q));
     expect(rows.at(-1)?.every((x) => x === 0)).toBe(true);
   });
   // invert draws the light modules, border included, as blocks (for dark terminal backgrounds).
@@ -51,19 +51,16 @@ describe("text", () => {
     expect(parseText(text, true).slice(0, sample.size + 8)).toEqual(bordered(sample, 4));
     expect(text.split("\n")[0]).toBe("█".repeat(sample.size + 8));
   });
-  test("a quiet zone below 0 is rejected", () => {
-    expect(() => toText(sample, { quietZone: -1 })).toThrow(RangeError);
-  });
 });
 
 describe("svg", () => {
   // Every dark run is "M x y h w v1 h-w z" in module units; painting them onto a light canvas must give back the
   // bordered matrix.
-  test.each([0, 4])("paths cover exactly the dark modules, quiet zone %i", (quietZone) => {
-    const svg = toSvg(sample, { quietZone, scale: 3 });
-    const side = sample.size + 2 * quietZone;
+  test("paths cover exactly the dark modules", () => {
+    const svg = toSvg(sample);
+    const side = sample.size + 2 * Q;
     expect(svg).toContain(`viewBox="0 0 ${side} ${side}"`);
-    expect(svg).toContain(`width="${side * 3}" height="${side * 3}"`);
+    expect(svg).toContain(`width="${side * 8}" height="${side * 8}"`);
     const canvas = Array.from({ length: side }, () => new Array<number>(side).fill(0));
     for (const [, x, y, w] of svg.matchAll(/M(\d+) (\d+)h(\d+)v1h-\d+z/g)) {
       for (let c = Number(x); c < Number(x) + Number(w); c++) {
@@ -71,7 +68,7 @@ describe("svg", () => {
         if (row !== undefined) row[c] = (row[c] ?? 0) + 1;
       }
     }
-    expect(canvas).toEqual(bordered(sample, quietZone));
+    expect(canvas).toEqual(bordered(sample, Q));
   });
   // Module edges stay sharp when the SVG is scaled (no anti-aliased seams between neighbouring modules).
   test("crisp edges and a light background over the whole viewBox", () => {
@@ -79,37 +76,36 @@ describe("svg", () => {
     expect(svg).toContain('shape-rendering="crispEdges"');
     expect(svg).toContain(`<rect width="${sample.size + 8}" height="${sample.size + 8}" fill="#fff"/>`);
   });
-  test("a scale below 1 is rejected", () => {
-    expect(() => toSvg(sample, { scale: 0 })).toThrow(RangeError);
+});
+
+describe("png (measurement tools)", () => {
+  // An independent reading of the file: the IHDR size and the inflated rows (filter byte 0, then the pixels).
+  test("the file carries the raster", () => {
+    const img = rasterize(sample, { scale: 2, quietZone: 3 });
+    const png = encodePng(img);
+    const view = new DataView(png.buffer);
+    expect([view.getUint32(16), view.getUint32(20)]).toEqual([img.width, img.height]);
+    const idatLength = view.getUint32(33);
+    const raw = inflateSync(png.subarray(41, 41 + idatLength));
+    const rows = Array.from({ length: img.height }, (_, y) => Array.from(raw.subarray(y * (img.width + 1) + 1, (y + 1) * (img.width + 1))));
+    expect(rows.flat()).toEqual(Array.from(img.data));
+    const px = (r: number, c: number): number => (img.data[(r * 2) * img.width + c * 2] === 0 ? 1 : 0);
+    expect(Array.from({ length: sample.size + 6 }, (_, r) => Array.from({ length: sample.size + 6 }, (_, c) => px(r, c)))).toEqual(bordered(sample, 3));
   });
 });
 
-describe("png (CLI)", () => {
-  test("pixels match the modules at the given scale and quiet zone", () => {
-    const scale = 2;
-    const q = 3;
-    const png = PNG.sync.read(Buffer.from(encodePng(rasterize(sample, { scale, quietZone: q }))));
-    const side = sample.size + 2 * q;
-    expect(png.width).toBe(side * scale);
-    const got = Array.from({ length: side }, (_, r) => Array.from({ length: side }, (_, c): number => ((png.data[((r * scale + 1) * png.width + c * scale + 1) * 4] ?? 255) === 0 ? 1 : 0)));
-    expect(got).toEqual(bordered(sample, q));
-  });
-});
-
-describe("painted covers (CLI, for verify)", () => {
-  // Version 1 (21 modules) with a 4-module quiet zone, 4 pixels per module: the disc of scale 1.3 (radius 6.4) stays
-  // inside the picture at every corner.
+describe("painted fingertip (measurement tools)", () => {
+  // 37 modules with a 4-module quiet zone, 4 pixels per module.
   const opts = { scale: 4, quietZone: 4 };
   const side = sample.size + 2 * opts.quietZone;
   /** Per module of the bordered picture: how many of its pixels are painted red (decoded independently). */
-  function redPixels(p: { corner: number; scale: number; shift?: readonly [number, number] }): number[][] {
+  function redPixels(p: { corner: number; shift?: readonly [number, number] }): number[][] {
     const img = paintCover(rasterize(sample, opts), sample.size, opts, { ...p, style: "red", seed: 1 });
-    const png = PNG.sync.read(Buffer.from(encodePng(img)));
     const counts = Array.from({ length: side }, () => new Array<number>(side).fill(0));
-    for (let y = 0; y < png.height; y++) {
-      for (let x = 0; x < png.width; x++) {
-        const i = (y * png.width + x) * 4;
-        if (png.data[i] === 200 && png.data[i + 1] === 30) {
+    for (let y = 0; y < img.height; y++) {
+      for (let x = 0; x < img.width; x++) {
+        const i = (y * img.width + x) * 3;
+        if (img.data[i] === 200 && img.data[i + 1] === 30) {
           const row = counts[Math.floor(y / opts.scale)];
           if (row !== undefined) row[Math.floor(x / opts.scale)] = (row[Math.floor(x / opts.scale)] ?? 0) + 1;
         }
@@ -125,12 +121,12 @@ describe("painted covers (CLI, for verify)", () => {
     const right = k === 0 || k === 1;
     return [bottom ? last - r : r - q, right ? last - c : c - q];
   }
-  // The paint is the disc the model hides: every symbol module with a painted pixel is in discCover (the model hides
+  // The paint is the disc the model hides: every symbol module with a painted pixel is in COVER_OFFSETS (the model hides
   // every module the disc touches), so a symbol built for the disc stands its painting. The disc also reaches into
   // the quiet zone beyond the corner, as a finger does.
   test.each([0, 1, 2, 3])("the disc of corner %i paints only modules the cover hides", (corner) => {
-    const hidden = new Set(discCover(1.3).offsets.map(([r, c]) => `${r},${c}`));
-    const red = redPixels({ corner, scale: 1.3 });
+    const hidden = new Set(COVER_OFFSETS.map(([r, c]) => `${r},${c}`));
+    const red = redPixels({ corner });
     let inQuietZone = 0;
     red.forEach((row, r) =>
       row.forEach((n, c) => {
@@ -142,15 +138,15 @@ describe("painted covers (CLI, for verify)", () => {
     );
     expect(inQuietZone).toBeGreaterThan(0);
   });
-  // The finder is painted entirely at scale 1.3, pixel by pixel.
+  // The finder is painted entirely, pixel by pixel.
   test("the finder is painted whole", () => {
-    const red = redPixels({ corner: 2, scale: 1.3 });
+    const red = redPixels({ corner: 2 });
     for (let r = 0; r < 7; r++) for (let c = 0; c < 7; c++) expect(red[opts.quietZone + r]?.[opts.quietZone + c]).toBe(opts.scale * opts.scale);
   });
   // A shift moves the disc's centre by whole modules ([down, right]) and changes nothing else.
   test("shift moves the disc", () => {
-    const still = redPixels({ corner: 0, scale: 1.3 });
-    const moved = redPixels({ corner: 0, scale: 1.3, shift: [-2, 1] });
+    const still = redPixels({ corner: 0 });
+    const moved = redPixels({ corner: 0, shift: [-2, 1] });
     for (let r = 0; r < side; r++) for (let c = 0; c < side; c++) {
       const from = still[r + 2]?.[c - 1];
       if (from !== undefined) expect([r, c, moved[r]?.[c]]).toEqual([r, c, from]);

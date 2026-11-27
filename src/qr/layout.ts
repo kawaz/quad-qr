@@ -15,6 +15,9 @@ export const Role = {
 } as const;
 export type RoleKind = (typeof Role)[keyof typeof Role];
 
+/** Row-major modules, 1 = dark, without the quiet zone. */
+export type Matrix = { size: number; modules: Uint8Array };
+
 export type Layout = {
   version: number;
   size: number;
@@ -36,8 +39,6 @@ export type Layout = {
   formatCells: [number[], number[]];
   /** Cells of version copy c bit i (empty below version 7). */
   versionCells: [number[], number[]];
-  darkCell: number;
-  alignmentCenters: Array<[row: number, col: number]>;
 };
 
 const layoutCache = new Map<number, Layout>();
@@ -52,7 +53,7 @@ export function layoutFor(version: number): Layout {
 
 function buildLayout(version: number): Layout {
   // The codeword count of a version does not depend on the EC level.
-  const totalCodewords = blockLayout(version, "L").totalCodewords;
+  const totalCodewords = blockLayout(version).totalCodewords;
   const size = symbolSize(version);
   const role = new Uint8Array(size * size);
   const patternValue = new Uint8Array(size * size);
@@ -170,5 +171,5 @@ function buildLayout(version: number): Layout {
   }
   if (bit !== totalBits) throw new Error(`layout mismatch: placed ${bit} of ${totalBits} bits for version ${version}`);
 
-  return { version, size, role, patternValue, index, bitCell, formatCells, versionCells, darkCell, alignmentCenters };
+  return { version, size, role, patternValue, index, bitCell, formatCells, versionCells };
 }

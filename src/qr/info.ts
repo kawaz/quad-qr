@@ -1,10 +1,12 @@
 // Format information (BCH(15,5), XOR mask 0x5412) and version information (BCH(18,6)).
 
-import { EC_FORMAT_BITS, type EcLevel } from "./tables.ts";
+/** Two-bit EC level indicators of L, M, Q, H in the format information. A quad symbol always uses L. */
+export const EC_INDICATORS = [1, 0, 3, 2] as const;
+const EC_L = 1;
 
 /** 15-bit format word; bit i is placed at Layout.formatCells[copy][i]. */
-export function formatBits(ec: EcLevel, mask: number): number {
-  const data = (EC_FORMAT_BITS[ec] << 3) | mask;
+export function formatBits(mask: number, ecIndicator: number = EC_L): number {
+  const data = (ecIndicator << 3) | mask;
   let rem = data;
   for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
   return ((data << 10) | rem) ^ 0x5412;

@@ -4,19 +4,16 @@
 // a white background, drawn with shape-rendering="crispEdges": scaling never blurs a module boundary or opens a
 // hairline between neighbouring modules.
 
-import type { Matrix } from "../qr/encode.ts";
-import { checkCount } from "./options.ts";
+import type { Matrix } from "../qr/layout.ts";
 
-export type SvgOptions = {
-  /** Light border around the symbol, in modules (default 4). */
-  quietZone?: number;
-  /** Displayed size of one module in px, for the width / height attributes (default 8). */
-  scale?: number;
-};
+/** Light border around the symbol, in modules (the minimum readers expect). */
+const QUIET_ZONE = 4;
+/** Displayed size of one module in px, for the width / height attributes. */
+const MODULE_PX = 8;
 
-export function toSvg(m: Matrix, options: SvgOptions = {}): string {
-  const q = checkCount("quietZone", options.quietZone ?? 4, 0);
-  const scale = checkCount("scale", options.scale ?? 8, 1);
+export function toSvg(m: Matrix): string {
+  const q = QUIET_ZONE;
+  const scale = MODULE_PX;
   const side = m.size + 2 * q;
   let d = "";
   for (let r = 0; r < m.size; r++) {

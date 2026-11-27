@@ -1,37 +1,25 @@
-// Capacity measurements for stages 3-4 (docs/findings/2026-11-27-stage3-4-capacity.md).
-// For one version, prints one markdown row per configuration: the longest equal byte-mode contents (and, for
-// "unequal", the largest total), each symbol checked frame by frame with the in-repo decoder.
-// Usage: bun scripts/capacity.ts VERSION [config...]
-//   configs: cover max shared tail-0 pressure-0 tail-8 margin-1 margin-2 margin-3 format-near version-near unequal
+// Bytes per corner each version carries (four contents of equal length, byte mode) and the margin left, measured by
+// running generate on probe contents (docs/findings/2026-11-27-diet-readers.md).
+// Usage: bun scripts/capacity.ts
 
-import { type CapacityOptions, type CapacityResult, maxEqualLength, maxTotalLength } from "../src/quad/capacity.ts";
-import { squareCover } from "../src/quad/geometry.ts";
-import type { CoverModel } from "../src/quad/model.ts";
+import { generate } from "../src/api/generate.ts";
+import { MAX_VERSION, MIN_VERSION } from "../src/qr/tables.ts";
 
-/** These measurements cover the finder square only and read it as white (docs/findings/2026-11-27-cover-disc.md has the fingertip cover). */
-const cover: CoverModel = { area: squareCover(8), fill: "white" };
+/** Lower-case URL-like probe of frame k: byte mode, different on every corner. */
+const probe = (k: number, len: number): string => Array.from({ length: len }, (_, i) => "abcdefghijklmnopqrstuvwxyz./:"[(i * 7 + k * 3) % 29] ?? "a").join("");
 
-const version = Number(process.argv[2]);
-const BASE: Record<string, CapacityOptions> = {
-  cover: { errorPolicy: "cover", sharedEc: true },
-  max: { errorPolicy: "max" },
-  shared: { errorPolicy: "max", sharedEc: true },
-  "tail-0": { errorPolicy: "max", errorOrder: "tail", repairRounds: 0 },
-  "pressure-0": { errorPolicy: "max", errorOrder: "pressure", repairRounds: 0 },
-  "tail-8": { errorPolicy: "max", errorOrder: "tail", repairRounds: 8 },
-  "margin-1": { errorPolicy: "max", margin: 1 },
-  "margin-2": { errorPolicy: "max", margin: 2 },
-  "margin-3": { errorPolicy: "max", margin: 3 },
-  "format-near": { errorPolicy: "max", info: { format: ["near", "near"], version: ["free", "near"] } },
-  "version-near": { errorPolicy: "max", info: { format: ["exact", "near"], version: ["near", "near"] } },
-};
-const CONFIGS: Record<string, CapacityOptions> = Object.fromEntries(Object.entries(BASE).map(([k, o]) => [k, { ...o, cover }]));
-
-const describe = (r: CapacityResult): string => r.result?.frames.map((f) => `${f.ec}${f.mask}/E${f.errorCodewords.length}`).join(" ") ?? "-";
-for (const name of process.argv.slice(3)) {
-  const t0 = performance.now();
-  const r = name === "unequal" ? maxTotalLength(version, { errorPolicy: "max", cover }) : maxEqualLength(version, CONFIGS[name] ?? { errorPolicy: "max", cover });
-  if (name !== "unequal" && CONFIGS[name] === undefined) throw new Error(`unknown config ${name}`);
-  const total = r.lengths.reduce((a, b) => a + b, 0);
-  console.log(`| ${version} | ${name} | ${r.lengths.join("+")} = ${total} | ${describe(r)} | ${r.result?.repairRounds ?? "-"} | ${Math.round((performance.now() - t0) / 1000)} s |`);
+console.log("| version | bytes per corner | margin at that length | margin at 25 bytes |");
+console.log("|---|---|---|---|");
+for (let version = MIN_VERSION; version <= MAX_VERSION; version++) {
+  const at = (len: number): number | undefined => {
+    const r = generate([0, 1, 2, 3].map((k) => probe(k, len)), { version });
+    return r.ok ? r.value.margin : undefined;
+  };
+  // Not strictly monotone in the length (E grows from contradictions), so scan up and stop after two misses.
+  let best = 0;
+  for (let len = 1, misses = 0; misses < 2; len++) {
+    if (at(len) === undefined) misses++;
+    else [best, misses] = [len, 0];
+  }
+  console.log(`| ${version} | ${best} | ${at(best) ?? "-"} | ${at(25) ?? "-"} |`);
 }

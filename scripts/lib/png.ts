@@ -1,8 +1,9 @@
-// Matrix -> PNG (8-bit grayscale, or RGB once a cover is painted on it), with a quiet zone and integer scaling.
+// Matrix -> PNG (8-bit grayscale, or RGB once a fingertip is painted on it), with a quiet zone and integer scaling.
+// For measurements only: the readers need images, the tool itself writes text, SVG and JSON.
 
 import { deflateSync } from "node:zlib";
-import type { Matrix } from "../qr/encode.ts";
-import { discRadius } from "../quad/geometry.ts";
+import type { Matrix } from "../../src/qr/layout.ts";
+import { COVER_RADIUS } from "../../src/quad/geometry.ts";
 
 export type RenderOptions = { scale: number; quietZone: number };
 export const DEFAULT_RENDER: RenderOptions = { scale: 8, quietZone: 4 };
@@ -26,16 +27,16 @@ export function rasterize(m: Matrix, opts: RenderOptions = DEFAULT_RENDER): Rast
 
 /**
  * How a fingertip is imitated over a corner: a disc on the corner's finder (the cover of src/quad/geometry.ts,
- * diameter scale x the finder's diagonal), painted as white paper, skin with a shadowed rim, a dark or a red object,
- * or random gray noise. The disc reaches into the quiet zone beyond the corner, as a finger does.
+ * 1.3 x the finder's diagonal across), painted as white paper, skin with a shadowed rim, a dark or a red object.
+ * The disc reaches into the quiet zone beyond the corner, as a finger does.
  */
-export const COVER_STYLES = ["white", "skin", "black", "red", "noise"] as const;
+export const COVER_STYLES = ["white", "skin", "black", "red"] as const;
 export type CoverStyle = (typeof COVER_STYLES)[number];
 /**
  * corner: 0 bottom-right, 1 top-right, 2 top-left, 3 bottom-left (the order of the covered corners).
  * shift: [down, right] in modules, the disc's centre moved away from the finder's centre (a finger off its aim).
  */
-export type CoverPaint = { corner: number; scale: number; style: CoverStyle; seed: number; shift?: readonly [number, number] };
+export type CoverPaint = { corner: number; style: CoverStyle; seed: number; shift?: readonly [number, number] };
 
 function rgb(img: Raster): Raster {
   if (img.channels === 3) return img;
@@ -54,7 +55,7 @@ export function paintCover(img: Raster, size: number, opts: RenderOptions, p: Co
   const [down, across] = p.shift ?? [0, 0];
   const cx = (opts.quietZone + (right ? size - 3.5 : 3.5) + across) * s;
   const cy = (opts.quietZone + (bottom ? size - 3.5 : 3.5) + down) * s;
-  const radius = discRadius(p.scale) * s;
+  const radius = COVER_RADIUS * s;
   let state = p.seed >>> 0 || 1;
   const rand = (): number => {
     state ^= state << 13;
@@ -62,8 +63,6 @@ export function paintCover(img: Raster, size: number, opts: RenderOptions, p: Co
     state ^= state << 5;
     return (state >>> 0) / 4294967296;
   };
-  const block = Math.max(1, Math.floor(s / 2));
-  const noise = new Map<number, number>();
   const y0 = Math.max(0, Math.floor(cy - radius));
   const y1 = Math.min(out.height, Math.ceil(cy + radius));
   const x0 = Math.max(0, Math.floor(cx - radius));
@@ -72,12 +71,7 @@ export function paintCover(img: Raster, size: number, opts: RenderOptions, p: Co
     for (let x = x0; x < x1; x++) {
       const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
       if (d >= radius) continue;
-      const color = colorAt(p.style, (radius - d) / s, () => {
-        const key = Math.floor(y / block) * out.width + Math.floor(x / block);
-        const g = noise.get(key) ?? Math.floor(rand() * 256);
-        noise.set(key, g);
-        return g;
-      }, rand);
+      const color = colorAt(p.style, (radius - d) / s, rand);
       out.data.set(color, (y * out.width + x) * 3);
     }
   }
@@ -85,7 +79,7 @@ export function paintCover(img: Raster, size: number, opts: RenderOptions, p: Co
 }
 
 /** edge: distance to the cover's boundary in modules. */
-function colorAt(style: CoverStyle, edge: number, noise: () => number, rand: () => number): [number, number, number] {
+function colorAt(style: CoverStyle, edge: number, rand: () => number): [number, number, number] {
   switch (style) {
     case "white":
       return [255, 255, 255];
@@ -93,10 +87,6 @@ function colorAt(style: CoverStyle, edge: number, noise: () => number, rand: () 
       return [25, 25, 25];
     case "red":
       return [200, 30, 40];
-    case "noise": {
-      const g = noise();
-      return [g, g, g];
-    }
     case "skin": {
       // Shadowed rim one module wide, lighter skin inside, a little sensor noise.
       const j = Math.floor(rand() * 24) - 12;

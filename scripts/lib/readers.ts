@@ -1,16 +1,14 @@
-// External QR readers used as the ground truth of "a reader can read this image".
-// Each reader is independent code (zxing-cpp via WASM, jsQR, zbar CLI, OpenCV via uv), so agreement across them
+// External QR readers used as the ground truth of "a reader can read this image" (measurements only).
+// Each reader is independent code (zxing-cpp via WASM, zbar CLI, OpenCV via uv), so agreement across them
 // is evidence that a frame is a valid standard symbol rather than a quirk of one decoder.
 
 import { fileURLToPath } from "node:url";
-import jsQR from "jsqr";
-import { PNG } from "pngjs";
 import * as v from "valibot";
 import { readBarcodes } from "zxing-wasm/reader";
 
 export type ReadOutcome = { texts: string[]; error?: string };
-export type ReaderName = "zxing-cpp" | "jsqr" | "zbar" | "opencv" | "opencv-aruco";
-export const READER_NAMES: readonly ReaderName[] = ["zxing-cpp", "jsqr", "zbar", "opencv", "opencv-aruco"];
+export type ReaderName = "zxing-cpp" | "zbar" | "opencv" | "opencv-aruco";
+export const READER_NAMES: readonly ReaderName[] = ["zxing-cpp", "zbar", "opencv", "opencv-aruco"];
 
 export type ReadTable = Map<string, Map<ReaderName, ReadOutcome>>;
 
@@ -20,12 +18,6 @@ async function readZxing(file: string): Promise<ReadOutcome> {
   const valid = res.filter((r) => r.isValid);
   if (valid.length === 0) return { texts: [], error: res[0]?.error || "not detected" };
   return { texts: valid.map((r) => r.text) };
-}
-
-async function readJsqr(file: string): Promise<ReadOutcome> {
-  const png = PNG.sync.read(Buffer.from(await Bun.file(file).arrayBuffer()));
-  const res = jsQR(new Uint8ClampedArray(png.data), png.width, png.height, { inversionAttempts: "dontInvert" });
-  return res === null ? { texts: [], error: "not decoded" } : { texts: [res.data] };
 }
 
 async function readZbar(file: string): Promise<ReadOutcome> {
@@ -45,7 +37,7 @@ const OpencvLineSchema = v.object({
   error: v.optional(v.string()),
 });
 
-const OPENCV_SCRIPT = fileURLToPath(new URL("../../scripts/read_opencv.py", import.meta.url));
+const OPENCV_SCRIPT = fileURLToPath(new URL("../read_opencv.py", import.meta.url));
 
 function outcomeOf(o: v.InferOutput<typeof OpencvOutcomeSchema> | undefined, fallback: string | undefined): ReadOutcome {
   if (o === undefined) return { texts: [], error: fallback ?? "no result" };
@@ -85,7 +77,6 @@ export async function readAll(files: string[]): Promise<ReadTable> {
   for (const f of files) {
     const row = new Map<ReaderName, ReadOutcome>();
     row.set("zxing-cpp", await readZxing(f));
-    row.set("jsqr", await readJsqr(f));
     row.set("zbar", await readZbar(f));
     const c = cv.get(f);
     row.set("opencv", c?.opencv ?? { texts: [], error: "no result" });
@@ -111,20 +102,4 @@ export async function verify(expectations: Expectation[]): Promise<Verdict[]> {
     }
     return { label: e.label, file: e.file, expected: e.expected, results };
   });
-}
-
-/** Markdown table: one row per image, one column per reader, OK or what was read instead. */
-export function verdictTable(verdicts: Verdict[]): string {
-  const head = `| image | expected | ${READER_NAMES.join(" | ")} |`;
-  const sep = `|---|---|${READER_NAMES.map(() => "---").join("|")}|`;
-  const esc = (s: string): string => s.replaceAll("|", "\\|").replaceAll("\n", " ");
-  const rows = verdicts.map((d) => {
-    const cells = READER_NAMES.map((n) => {
-      const r = d.results.get(n);
-      if (r === undefined) return "-";
-      return r.ok ? "OK" : `NG ${esc(r.got)}`;
-    });
-    return `| ${esc(d.label)} | ${esc(d.expected)} | ${cells.join(" | ")} |`;
-  });
-  return [head, sep, ...rows].join("\n");
 }

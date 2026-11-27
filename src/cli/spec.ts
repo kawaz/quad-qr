@@ -1,45 +1,19 @@
 // The command table of the CLI and everything derived from it: argument parsing, --help text and the zsh
 // completion. Keeping the three on one table is what keeps them in step.
 
-import { VERSION_RANGE } from "../api/common.ts";
-import { EC_LEVELS } from "../qr/tables.ts";
-import { FORMATS } from "./output.ts";
-import { COVER_STYLES } from "./png.ts";
+import { DEFAULT_VERSION, VERSION_RANGE } from "../api/generate.ts";
 
-/**
- * choices: values offered by the completion and listed in the help. list: a comma separated list of them.
- * zsh: the completion action when the value is not one of fixed choices (e.g. directories).
- */
-export type OptSpec = { name: string; value?: string; help: string; choices?: readonly string[]; list?: true; zsh?: string };
+/** text: Unicode half blocks; svg: an image; json: a document describing the result (matrix rows as 0/1). */
+export const FORMATS = ["text", "svg", "json"] as const;
+
+/** choices: values offered by the completion and listed in the help. */
+export type OptSpec = { name: string; value?: string; help: string; choices?: readonly string[] };
 type Section = { title: string; options: OptSpec[] };
 /** zsh: the _arguments spec of the positional arguments. */
 type Arguments = { name: string; help: string; zsh: string };
 export type Command = { name: string; summary: string; usage: string; args?: Arguments; sections: Section[] };
 
 const CORNER_ORDER = "bottom-right, top-right, top-left, bottom-left";
-
-const RENDER_OPTS: OptSpec[] = [
-  { name: "format", value: "FORMATS", list: true, choices: FORMATS, help: "output formats, comma separated; several need --out (default: text to standard output, png with --out)" },
-  { name: "invert", help: "text: draw the light modules as blocks, for a terminal with a dark background" },
-  { name: "scale", value: "PX", help: "svg / png: pixels per module (default 8)" },
-  { name: "quiet-zone", value: "MODULES", help: "light border in modules (default 4)" },
-];
-
-const SEARCH_SECTION: Section = {
-  title: "Search options (for experiments; the defaults are what the measurements in docs/findings/ use)",
-  options: [
-    { name: "shared-ec", help: "all four frames use the same EC level" },
-    { name: "error-policy", value: "POLICY", help: "codewords left to error correction (default max)", choices: ["none", "cover", "max"] },
-    { name: "format-copies", value: "MODES", help: "format copy 0,copy 1: exact | near (3 bits off) | free (default exact,near)" },
-    { name: "version-copies", value: "MODES", help: "version copy 0,copy 1, version 7 and up (default free,near)" },
-    { name: "repair-rounds", value: "N", help: "rounds that move contradicting codewords into the planned errors (default 8)" },
-  ],
-};
-
-const MARGIN: OptSpec = { name: "margin", value: "N", help: "codewords per block of correction capacity kept free for printing and camera noise (default 0)" };
-const MIN_MARGIN: OptSpec = { name: "margin", value: "N", help: "keep at least N codewords per block of correction capacity free for camera noise; the symbol keeps as many as fit (default: aim for 2, else the most that fits)" };
-const COVER_SCALE: OptSpec = { name: "cover-scale", value: "R", help: "size of the fingertip covering a corner: a disc on the corner's finder, R times the finder's diagonal across, 1 or more (default 1.3: 12.9 modules at every version). Nothing is assumed about what it shows" };
-const EC: OptSpec = { name: "ec", value: "LEVELS", list: true, choices: EC_LEVELS, help: "EC levels the frames may use, comma separated (default L,M,Q,H; the cheapest that works is taken)" };
 
 export const COMMANDS: Command[] = [
   {
@@ -48,69 +22,19 @@ export const COMMANDS: Command[] = [
     usage: "quad-qr generate [options] [--] TEXT...",
     args: {
       name: "TEXT...",
-      help: `1-4 contents, given to the covered corners ${CORNER_ORDER} in this order and repeated: 1 content -> 1111 (every corner reads it), 2 -> 1212 (diagonal corners alike), 3 -> 1231, 4 -> 1234. Put -- before a content that starts with --. Contents are packed in the fewest bits but never changed: lower case needs 8 bits a letter, so an URL written in upper case (HTTPS://CLAUDE.AI; scheme and host ignore case) fits more.`,
+      help: `1-4 contents, given to the covered corners ${CORNER_ORDER} in this order and repeated: 1 content -> 1111 (every corner reads it), 2 -> 1212 (diagonal corners alike), 3 -> 1231, 4 -> 1234. Up to about 29 bytes each (an URL such as https://gemini.google.com is 25). Put -- before a content that starts with --.`,
       zsh: "'*:content: '",
     },
     sections: [
       {
         title: "Options",
         options: [
-          { name: "version", value: "N", help: `symbol version ${VERSION_RANGE} (default: the smallest that keeps the margin)` },
-          MIN_MARGIN,
-          COVER_SCALE,
-          EC,
-          ...RENDER_OPTS,
-          { name: "out", value: "DIR", zsh: "_files -/", help: "write files into DIR instead of standard output: quad.<ext>, cover-<corner>.<ext> with --covers, and manifest.json for verify" },
-          { name: "covers", help: "also output the symbol with each corner covered (json: in the document)" },
-          { name: "cover-style", value: "STYLES", list: true, choices: COVER_STYLES, help: "png with --covers: how the cover discs are painted, comma separated; files become cover-<corner>-<style>.png (default white)" },
-          { name: "seed", value: "N", help: "seed for the modules no frame constrains (default 1)" },
-        ],
-      },
-      SEARCH_SECTION,
-    ],
-  },
-  {
-    name: "capacity",
-    summary: "measure how many bytes the four corners carry at a version",
-    usage: "quad-qr capacity --version N [options]",
-    sections: [
-      {
-        title: "Options",
-        options: [
-          { name: "version", value: "N", help: `symbol version ${VERSION_RANGE}` },
-          MARGIN,
-          COVER_SCALE,
-          EC,
-          { name: "unequal", help: "also lengthen single corners beyond the equal maximum (largest total; slower)" },
-        ],
-      },
-      SEARCH_SECTION,
-    ],
-  },
-  {
-    name: "encode",
-    summary: "encode a standard (three-finder) QR code, for comparison",
-    usage: "quad-qr encode [options] [--] TEXT",
-    args: { name: "TEXT", help: "content", zsh: "'1:content: '" },
-    sections: [
-      {
-        title: "Options",
-        options: [
-          { name: "ec", value: "LEVEL", choices: EC_LEVELS, help: "error correction level (default M)" },
-          { name: "version", value: "N", help: "version 1-10 (default: the smallest that fits)" },
-          { name: "mask", value: "N", help: "mask 0-7 (default: lowest penalty)" },
-          ...RENDER_OPTS,
-          { name: "out", value: "DIR", zsh: "_files -/", help: "write files into DIR instead of standard output: qr.<ext> and manifest.json for verify" },
+          { name: "version", value: "N", help: `symbol version ${VERSION_RANGE} (default ${DEFAULT_VERSION}; a lower version has larger modules and carries less)` },
+          { name: "format", value: "FORMAT", choices: FORMATS, help: "output format (default text)" },
+          { name: "invert", help: "text: draw the light modules as blocks, for a terminal with a dark background" },
         ],
       },
     ],
-  },
-  {
-    name: "verify",
-    summary: "read the PNG images of an output directory with every reader",
-    usage: "quad-qr verify DIR",
-    args: { name: "DIR", help: "a directory written with --out DIR --format png (generate also needs --covers)", zsh: "'1:directory:_files -/'" },
-    sections: [],
   },
   {
     name: "completion",
@@ -124,7 +48,7 @@ export const COMMANDS: Command[] = [
 const GLOBAL_OPTS: OptSpec[] = [{ name: "help", help: "show help" }];
 
 function optionLine(o: OptSpec): string {
-  const choices = o.choices === undefined ? "" : `; ${o.list === true ? "any of" : "one of"} ${o.choices.join(" | ")}`;
+  const choices = o.choices === undefined ? "" : `; one of ${o.choices.join(" | ")}`;
   return `  --${o.name}${o.value === undefined ? "" : ` ${o.value}`}`.padEnd(30) + o.help + choices;
 }
 
@@ -199,7 +123,7 @@ export function parseArgs(argv: readonly string[], cmd: Command): ParsedArgs | s
 function zshOption(o: OptSpec): string {
   const help = o.help.replaceAll("'", "").replaceAll("[", "(").replaceAll("]", ")");
   if (o.value === undefined) return `'--${o.name}[${help}]'`;
-  const action = o.zsh !== undefined ? o.zsh : o.choices === undefined ? "" : o.list === true ? `_sequence compadd - ${o.choices.join(" ")}` : `(${o.choices.join(" ")})`;
+  const action = o.choices === undefined ? "" : `(${o.choices.join(" ")})`;
   return `'--${o.name}[${help}]:${o.value}:${action}'`;
 }
 

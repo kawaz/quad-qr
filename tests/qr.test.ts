@@ -1,19 +1,18 @@
-// Spec of the self-made standard QR encoder. It is the foundation of the quad model, so its output must be a
-// standard symbol: these tests pin the ISO constants and round-trip every supported version and EC level through
-// the independent decoder model (src/qr/decode.ts). Reading by external readers is covered by scripts/, not here.
+// Spec of the standard QR parts the quad model is built from: the ISO constants, Reed-Solomon, the version tables
+// against the layout, and the content bits. Reading by external readers is measured by scripts/, not here.
 
 import { describe, expect, test } from "bun:test";
-import { decodeMatrix } from "../src/qr/decode.ts";
-import { encode } from "../src/qr/encode.ts";
+import { contentBits } from "../src/qr/content.ts";
 import { formatBits, versionBits } from "../src/qr/info.ts";
-import { rsDecode, rsEncode } from "../src/qr/rs.ts";
-import { autoSegment, optimalSegments, parseMessage } from "../src/qr/segments.ts";
-import { blockLayout, EC_LEVELS, MAX_VERSION } from "../src/qr/tables.ts";
+import { layoutFor } from "../src/qr/layout.ts";
+import { rsEncode } from "../src/qr/rs.ts";
+import { blockLayout, MAX_VERSION, MIN_VERSION } from "../src/qr/tables.ts";
+import { rsDecode } from "../scripts/lib/decode.ts";
 
 describe("format and version information", () => {
   // ISO/IEC 18004 Annex C example values: (L, mask 0) -> 111011111000100, version 7 -> 000111110010010100.
   // A wrong BCH generator or XOR mask would make every symbol unreadable, so the exact words are fixed here.
-  test("format word of (L, mask 0) is 0x77C4", () => expect(formatBits("L", 0)).toBe(0b111011111000100));
+  test("format word of (L, mask 0) is 0x77C4", () => expect(formatBits(0)).toBe(0b111011111000100));
   test("version word of version 7 is 0x07C94", () => expect(versionBits(7)).toBe(0x07c94));
 });
 
@@ -41,57 +40,26 @@ describe("Reed-Solomon", () => {
   });
 });
 
-describe("encoder round trip", () => {
-  // Every (version, EC level) row of the table is exercised: the block split / interleave / placement must agree
-  // with the decoder for multi-block rows (versions 3+) and version information (7+).
-  for (let version = 1; version <= MAX_VERSION; version++) {
-    for (const ec of EC_LEVELS) {
-      test(`version ${version}-${ec}`, () => {
-        const capacity = blockLayout(version, ec).totalData;
-        const text = "q".repeat(Math.max(1, capacity - 3));
-        const r = encode([autoSegment(text)], { ec, version });
-        const d = decodeMatrix(r.matrix);
-        expect(d.ok && { text: d.text, ec: d.ec, mask: d.mask }).toEqual({ text, ec, mask: r.mask });
-      });
-    }
-  }
-  // Numeric and alphanumeric modes have their own bit packing (10 bits per 3 digits, 11 bits per 2 characters).
-  test.each(["0123456789", "12", "HELLO WORLD $%*+-./:", "A"])("mode packing of %p", (text) => {
-    const d = decodeMatrix(encode([autoSegment(text)], { ec: "M" }).matrix);
-    expect(d.ok && d.text).toBe(text);
+describe("version tables", () => {
+  // The table rows (ISO/IEC 18004 Table 9, level L) must match the codeword count of the layout: a wrong row would
+  // place codewords on cells that do not exist or leave data cells unused.
+  test.each(Array.from({ length: MAX_VERSION - MIN_VERSION + 1 }, (_, i) => i + MIN_VERSION))("version %i", (version) => {
+    expect(layoutFor(version).bitCell.length).toBe(blockLayout(version).totalCodewords * 8);
   });
 });
 
-describe("message parser", () => {
-  // Readers stop at the terminator; bits after it are padding and must not be read as content.
-  test("stops at the terminator even when non-zero bits follow", () => {
-    expect(parseMessage(new Uint8Array([0x40, 0x14, 0x10, 0xff, 0xff]), 1)).toEqual({ ok: true, text: "A" });
+describe("content bits", () => {
+  // Byte mode 0100, an 8-bit count, the UTF-8 bytes, then the 4-bit terminator.
+  test("one byte segment and the terminator", () => {
+    expect(contentBits("A", 100)?.join("")).toBe(`0100${"00000001"}${"01000001"}0000`);
   });
-  // An undefined mode indicator (here 1100) is a decode failure, which is what the cover-forced header produces.
-  test("rejects an undefined mode indicator", () => {
-    expect(parseMessage(new Uint8Array([0xc0, 0x00]), 1).ok).toBe(false);
+  test("the terminator is shortened at the capacity, and a content beyond it does not fit", () => {
+    expect(contentBits("A", 22)?.length).toBe(22);
+    expect(contentBits("AB", 27)).toBeUndefined();
   });
-});
-
-describe("segments", () => {
-  // The fewest bits, without changing the text: upper-case letters, digits and " $%*+-./:" pack 2 in 11 bits,
-  // digits 3 in 10; lower case needs byte mode. A short run inside another mode is not worth a header.
-  test.each([
-    ["claude.ai", [["byte", "claude.ai"]]],
-    ["CLAUDE.AI", [["alphanumeric", "CLAUDE.AI"]]],
-    ["HTTPS://CLAUDE.AI/abc", [["alphanumeric", "HTTPS://CLAUDE.AI/"], ["byte", "abc"]]],
-    ["x.com/1234567890123", [["byte", "x.com/"], ["numeric", "1234567890123"]]],
-    ["a12b", [["byte", "a12b"]]],
-    ["", [["numeric", ""]]],
-  ])("%p", (text, expected) => {
-    expect(optimalSegments(text, 9).map((s) => [s.mode, s.text])).toEqual(expected);
-  });
-});
-
-describe("mixed segments", () => {
-  // A split stream (alphanumeric then byte, byte then numeric) decodes back to the same text.
-  test.each(["HTTPS://CLAUDE.AI/abc", "x.com/1234567890123"])("%p round-trips", (text) => {
-    const d = decodeMatrix(encode(optimalSegments(text, 2), { ec: "M", version: 2 }).matrix);
-    expect(d.ok && d.text).toBe(text);
+  // URLs are stored as they are: lower case and the scheme cost 8 bits a character, nothing is rewritten.
+  test("UTF-8 bytes, unchanged", () => {
+    expect(contentBits("https://x.com", 1000)?.length).toBe(12 + 13 * 8 + 4);
+    expect(contentBits("é", 1000)?.length).toBe(12 + 2 * 8 + 4);
   });
 });

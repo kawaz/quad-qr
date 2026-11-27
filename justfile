@@ -22,14 +22,11 @@ check:
     bunx tsc -p .
     bunx oxlint src tests scripts
 
-# generate the version 5 example (four one-letter contents, with the covered views) into DIR and read it with every reader
+# generate the four-site example as JSON into DIR and read it with every reader under a painted fingertip
 example dir="tmp.local/example":
-    bun src/cli/main.ts generate N E S W --version 5 --out {{dir}} --covers
-    bun src/cli/main.ts verify {{dir}}
-
-# measure the cover / header / format facts for versions 1-10
-probe-cover:
-    bun scripts/probe-cover.ts 10
+    mkdir -p {{dir}}
+    bun src/cli/main.ts generate https://claude.ai https://openai.com https://gemini.google.com https://x.com --format json > {{dir}}/sites.json
+    bun scripts/read-covers.ts {{dir}} {{dir}}/sites.json
 
 # ---------- gates (used by `just push`; rarely invoked directly) ----------
 

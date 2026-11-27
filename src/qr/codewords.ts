@@ -1,7 +1,6 @@
-// Block split, Reed-Solomon EC and interleaving of the codeword stream, plus the stream-to-block index map.
+// Where each codeword of the interleaved stream comes from (block, data or EC, index in the block).
 
-import { rsEncode } from "./rs.ts";
-import { type BlockLayout, blockLayout, type EcLevel } from "./tables.ts";
+import type { BlockLayout } from "./tables.ts";
 
 /** Where one codeword of the interleaved stream comes from. */
 export type StreamSlot = { block: number; kind: "data" | "ec"; indexInBlock: number };
@@ -30,39 +29,4 @@ export function blockDataOffsets(layout: BlockLayout): number[] {
     acc += len;
   }
   return offsets;
-}
-
-export function splitBlocks(message: Uint8Array, layout: BlockLayout): Uint8Array[] {
-  const offsets = blockDataOffsets(layout);
-  return layout.dataPerBlock.map((len, b) => message.slice(offsets[b] ?? 0, (offsets[b] ?? 0) + len));
-}
-
-/** Full interleaved codeword stream for a message of layout.totalData codewords. */
-export function buildCodewords(message: Uint8Array, version: number, ec: EcLevel): Uint8Array {
-  const layout = blockLayout(version, ec);
-  if (message.length !== layout.totalData) throw new RangeError(`message must be ${layout.totalData} codewords, got ${message.length}`);
-  const blocks = splitBlocks(message, layout);
-  const ecBlocks = blocks.map((d) => rsEncode(d, layout.ecPerBlock));
-  return interleave(blocks, ecBlocks, layout);
-}
-
-export function interleave(dataBlocks: Uint8Array[], ecBlocks: Uint8Array[], layout: BlockLayout): Uint8Array {
-  const out = new Uint8Array(layout.totalCodewords);
-  streamSlots(layout).forEach((slot, i) => {
-    const src = slot.kind === "data" ? dataBlocks[slot.block] : ecBlocks[slot.block];
-    out[i] = src?.[slot.indexInBlock] ?? 0;
-  });
-  return out;
-}
-
-/** Inverse of interleave: per-block data || ec codewords. */
-export function deinterleave(stream: Uint8Array, layout: BlockLayout): Uint8Array[] {
-  const blocks = layout.dataPerBlock.map((len) => new Uint8Array(len + layout.ecPerBlock));
-  streamSlots(layout).forEach((slot, i) => {
-    const block = blocks[slot.block];
-    if (block === undefined) return;
-    const len = layout.dataPerBlock[slot.block] ?? 0;
-    block[slot.kind === "data" ? slot.indexInBlock : len + slot.indexInBlock] = stream[i] ?? 0;
-  });
-  return blocks;
 }
