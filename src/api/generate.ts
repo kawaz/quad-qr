@@ -4,9 +4,10 @@
 import * as v from "valibot";
 import type { Matrix } from "../qr/encode.ts";
 import type { EcLevel } from "../qr/tables.ts";
-import { type CoverFill, coverCorner } from "../quad/model.ts";
+import { discCover } from "../quad/geometry.ts";
+import { coverCorner } from "../quad/model.ts";
 import { type SearchOptions, searchQuad } from "../quad/search.ts";
-import { byCorner, CORNERS, type Corner, coverSizeAt, coverSizeRangeMessage, invalidOption, issueMessage, type Result, SharedOptionsEntries, SUPPORTED_VERSIONS, VERSION_RANGE, VersionOptionSchema } from "./common.ts";
+import { byCorner, CORNERS, type Corner, coverFits, coverScaleOf, coverScaleRangeMessage, invalidOption, issueMessage, type Result, SharedOptionsEntries, SUPPORTED_VERSIONS, VERSION_RANGE, VersionOptionSchema } from "./common.ts";
 
 const CornerContentsSchema = v.strictObject({
   "bottom-right": v.string(),
@@ -24,7 +25,7 @@ const ContentsSchema = v.union([v.array(v.string()), CornerContentsSchema], "con
 export type Contents = v.InferInput<typeof ContentsSchema>;
 
 const GenerateOptionsSchema = v.object({
-  /** 2-10; the smallest version that fits when omitted. */
+  /** 2-10; when omitted, chosen as in generateTuned. */
   version: v.optional(VersionOptionSchema),
   ...SharedOptionsEntries,
   /** Seed for the modules no frame constrains (default 1). */
@@ -42,15 +43,18 @@ export type CornerView = {
    * codeword under the cover, and those where the frames' requirements collide.
    */
   plannedErrorCodewords: number;
-  /** The symbol with this corner's cover square (coverSize modules) painted white, in the symbol's own orientation. */
+  /** The symbol with the modules this corner's cover hides painted white, in the symbol's own orientation. */
   covered: Matrix;
 };
 
-/** matrix: row-major modules, 1 = dark, without the quiet zone. coverSize: side of the square each corner may hide. */
-export type QuadSymbol = { version: number; margin: number; coverSize: number; matrix: Matrix; corners: Record<Corner, CornerView> };
+/**
+ * matrix: row-major modules, 1 = dark, without the quiet zone. coverScale: size of the fingertip each corner may be
+ * covered with (GenerateOptions.coverScale).
+ */
+export type QuadSymbol = { version: number; margin: number; coverScale: number; matrix: Matrix; corners: Record<Corner, CornerView> };
 
-/** Search settings outside the public options (CLI experiments). coverFill: what the reader sees under the cover. */
-export type SearchTuning = Partial<Pick<SearchOptions, "errorPolicy" | "errorOrder" | "sharedEc" | "info" | "repairRounds">> & { coverFill?: CoverFill };
+/** Search settings outside the public options (CLI experiments). */
+export type SearchTuning = Partial<Pick<SearchOptions, "errorPolicy" | "errorOrder" | "sharedEc" | "info" | "repairRounds">>;
 
 /** Contents of each corner, or the failure explaining why the input is not 1-4 strings / one per corner. */
 export function assignCorners(contents: Contents): Result<Record<Corner, string>> {
@@ -87,20 +91,19 @@ export function generateTuned(contents: Contents, options: GenerateOptions, tuni
   if (!o.success) return invalidOption(o.issues);
   const texts = CORNERS.map((c) => assigned.value[c]);
   const fixed = o.output.version;
-  const given = o.output.coverSize;
-  if (fixed !== undefined && given !== undefined && coverSizeAt(fixed, given) === undefined) return { ok: false, error: { kind: "invalid-option", message: coverSizeRangeMessage(fixed, given) } };
-  const { coverFill, ...search } = tuning;
-  // A given cover size too large for a small version skips that version.
-  const versions = (fixed === undefined ? SUPPORTED_VERSIONS : [fixed]).filter((version) => coverSizeAt(version, given) !== undefined);
+  const coverScale = coverScaleOf(o.output.coverScale);
+  if (fixed !== undefined && !coverFits(fixed, coverScale)) return { ok: false, error: { kind: "invalid-option", message: coverScaleRangeMessage(fixed, coverScale) } };
+  const area = discCover(coverScale);
+  // A cover scale too large for a small version skips that version.
+  const versions = (fixed === undefined ? SUPPORTED_VERSIONS : [fixed]).filter((version) => coverFits(version, coverScale));
   const attempt = (version: number, margin: number): QuadSymbol | undefined => {
-    const coverSize = coverSizeAt(version, given) ?? 0;
     const r = searchQuad({
-      ...search,
-      errorPolicy: search.errorPolicy ?? "max",
+      ...tuning,
+      errorPolicy: tuning.errorPolicy ?? "max",
       version,
       contents: texts,
       margin,
-      cover: { size: coverSize, fill: coverFill ?? "any" },
+      cover: { area, fill: "any" },
       ...(o.output.ec === undefined ? {} : { ecLevels: o.output.ec }),
       ...(o.output.seed === undefined ? {} : { seed: o.output.seed }),
     });
@@ -108,9 +111,9 @@ export function generateTuned(contents: Contents, options: GenerateOptions, tuni
     const corners = byCorner((corner, k): CornerView => {
       const f = r.frames[k];
       if (f === undefined) throw new Error(`search returned no frame for ${corner}`);
-      return { content: assigned.value[corner], ec: f.ec, mask: f.mask, plannedErrorCodewords: f.errorCodewords.length, covered: coverCorner(r.matrix, k, coverSize) };
+      return { content: assigned.value[corner], ec: f.ec, mask: f.mask, plannedErrorCodewords: f.errorCodewords.length, covered: coverCorner(r.matrix, k, area) };
     });
-    return { version, margin, coverSize, matrix: r.matrix, corners };
+    return { version, margin, coverScale, matrix: r.matrix, corners };
   };
   // At a version where `found` fits, raise the margin while a symbol still exists.
   const widen = (found: QuadSymbol): QuadSymbol => {
@@ -132,11 +135,11 @@ export function generateTuned(contents: Contents, options: GenerateOptions, tuni
     }
   }
   const sizes = `${texts.map((t) => new TextEncoder().encode(t).length).join(", ")} bytes`;
-  const cover = given === undefined ? "the default cover size" : `cover size ${given}`;
+  const cover = o.output.coverScale === undefined ? "the default cover scale" : `cover scale ${coverScale}`;
   const margin = o.output.margin === undefined ? "any margin" : `margin ${target} or more`;
   const message =
     fixed === undefined
-      ? `contents of ${sizes} fit no version (${VERSION_RANGE}) with ${margin} and ${cover}; shorten the contents${o.output.margin === undefined ? "" : ", lower the margin"} or give a smaller cover size`
-      : `no symbol at version ${fixed} carries contents of ${sizes} with ${margin} and ${cover}; try a higher version (or omit it), shorter contents${o.output.margin === undefined ? "" : ", a lower margin"} or a smaller cover size`;
+      ? `contents of ${sizes} fit no version (${VERSION_RANGE}) with ${margin} and ${cover}; shorten the contents${o.output.margin === undefined ? "" : ", lower the margin"} or give a smaller cover scale`
+      : `no symbol at version ${fixed} carries contents of ${sizes} with ${margin} and ${cover}; try a higher version (or omit it), shorter contents${o.output.margin === undefined ? "" : ", a lower margin"} or a smaller cover scale`;
   return { ok: false, error: { kind: "no-symbol", message } };
 }
