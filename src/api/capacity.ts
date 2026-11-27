@@ -9,7 +9,7 @@ import type { SearchTuning } from "./generate.ts";
 const CapacityOptionsSchema = v.object({
   ...SharedOptionsEntries,
   /** Also lengthen single corners beyond the equal maximum, for the largest total (slower). */
-  unequal: v.optional(v.boolean()),
+  unequal: v.optional(v.boolean("unequal must be true or false")),
 });
 export type CapacityOptions = v.InferInput<typeof CapacityOptionsSchema>;
 

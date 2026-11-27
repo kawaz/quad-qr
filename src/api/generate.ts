@@ -6,7 +6,7 @@ import type { Matrix } from "../qr/encode.ts";
 import type { EcLevel } from "../qr/tables.ts";
 import { coverCorner } from "../quad/model.ts";
 import { type SearchOptions, searchQuad } from "../quad/search.ts";
-import { byCorner, CORNERS, type Corner, invalidOption, type Result, SharedOptionsEntries, SUPPORTED_VERSIONS, VersionOptionSchema } from "./common.ts";
+import { byCorner, CORNERS, type Corner, invalidOption, issueMessage, type Result, SharedOptionsEntries, SUPPORTED_VERSIONS, VersionOptionSchema } from "./common.ts";
 
 const CornerContentsSchema = v.strictObject({
   "bottom-right": v.string(),
@@ -28,7 +28,7 @@ const GenerateOptionsSchema = v.object({
   version: v.optional(VersionOptionSchema),
   ...SharedOptionsEntries,
   /** Seed for the modules no frame constrains (default 1). */
-  seed: v.optional(v.pipe(v.number(), v.integer("seed must be an integer"))),
+  seed: v.optional(v.pipe(v.number("seed must be a number"), v.integer("seed must be an integer"))),
 });
 export type GenerateOptions = v.InferInput<typeof GenerateOptionsSchema>;
 
@@ -52,7 +52,7 @@ export type SearchTuning = Partial<Pick<SearchOptions, "errorPolicy" | "errorOrd
 /** Contents of each corner, or the failure explaining why the input is not 1-4 strings / one per corner. */
 export function assignCorners(contents: Contents): Result<Record<Corner, string>> {
   const parsed = v.safeParse(ContentsSchema, contents);
-  if (!parsed.success) return { ok: false, error: { kind: "invalid-contents", message: v.summarize(parsed.issues) } };
+  if (!parsed.success) return { ok: false, error: { kind: "invalid-contents", message: issueMessage(parsed.issues) } };
   const c = parsed.output;
   if (!Array.isArray(c)) return { ok: true, value: c };
   if (c.length < 1 || c.length > CORNERS.length) return { ok: false, error: { kind: "invalid-contents", message: `give 1 to 4 contents, got ${c.length}` } };

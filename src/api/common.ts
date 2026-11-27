@@ -1,7 +1,7 @@
 // Vocabulary shared by the public functions: corners, the result / failure values and the option schemas.
 
 import * as v from "valibot";
-import { EcLevelSchema } from "../qr/tables.ts";
+import { EC_LEVELS } from "../qr/tables.ts";
 import { COVERED_CORNER_NAMES, type CoveredCorner } from "../quad/geometry.ts";
 
 /** A corner of the symbol; the content of a corner is what a reader shows while that corner is covered. */
@@ -28,7 +28,7 @@ export type QuadError = { kind: "invalid-contents" | "invalid-option" | "no-symb
 export type Result<T> = { ok: true; value: T } | { ok: false; error: QuadError };
 
 export const VersionOptionSchema = v.pipe(
-  v.number(),
+  v.number("version must be a number"),
   v.integer("version must be an integer"),
   v.minValue(2, "version must be 2-10 (version 1 has too few free modules for a quad symbol)"),
   v.maxValue(10, "version must be 2-10 (the tables stop at version 10)"),
@@ -37,11 +37,16 @@ export const VersionOptionSchema = v.pipe(
 /** Options shared by generate and capacity. */
 export const SharedOptionsEntries = {
   /** Codewords per block of correction capacity kept free for printing and camera noise (default 0). */
-  margin: v.optional(v.pipe(v.number(), v.integer("margin must be an integer"), v.minValue(0, "margin must be 0 or more"))),
+  margin: v.optional(v.pipe(v.number("margin must be a number"), v.integer("margin must be an integer"), v.minValue(0, "margin must be 0 or more"))),
   /** EC levels the frames may use (default all; the search takes the cheapest that works). */
-  ec: v.optional(v.pipe(v.array(EcLevelSchema), v.minLength(1, "ec needs at least one level"))),
+  ec: v.optional(v.pipe(v.array(v.picklist(EC_LEVELS, "ec levels are L, M, Q and H"), "ec must be an array of levels"), v.minLength(1, "ec needs at least one level"))),
 };
 
-export function invalidOption(issues: [v.BaseIssue<unknown>, ...v.BaseIssue<unknown>[]]): { ok: false; error: QuadError } {
-  return { ok: false, error: { kind: "invalid-option", message: v.summarize(issues) } };
+/** The issue messages, each once (the schemas above carry messages that name the option). */
+export function issueMessage(issues: readonly v.BaseIssue<unknown>[]): string {
+  return [...new Set(issues.map((i) => i.message))].join("; ");
+}
+
+export function invalidOption(issues: readonly v.BaseIssue<unknown>[]): { ok: false; error: QuadError } {
+  return { ok: false, error: { kind: "invalid-option", message: issueMessage(issues) } };
 }
