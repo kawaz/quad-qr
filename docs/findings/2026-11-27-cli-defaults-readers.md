@@ -1,7 +1,7 @@
 # CLI の既定 (version の自動選択) と、4 隅同じ内容の読み取り
 
 - Date: 2026-11-27
-- 前提: version の自動選択は「入りきる最小の version、margin 0」、隠す範囲は finder の 8x8 での測定。現在の既定 (DR-0001、DR-0007) での測定は docs/findings/2026-11-27-cover-size.md
+- 前提: version の自動選択は「入りきる最小の version、margin 0」、隠す範囲は finder の 8x8 での測定。現在の既定 (DR-0001、DR-0007) での測定は docs/findings/2026-11-27-cover-disc.md
 
 ## 判明した事実
 

@@ -1,6 +1,6 @@
 # ROADMAP
 
-ゴール: 4 隅に finder を置き、隠す隅で読める内容が変わる QR コードを生成するツールを仕上げる。短い内容 (5-25 byte の URL 風の文字列) を隅ごとに出し分け、指で隅を大きく (辺の約 30%) 隠しても実機のカメラで確実に読めることを優先する (背景と見積りは `docs/research/2026-11-27-approach.md`、既定の判断は docs/decisions/DR-0007-robust-defaults.md)。
+ゴール: 4 隅に finder を置き、隠す隅で読める内容が変わる QR コードを生成するツールを仕上げる。短い内容 (5-25 byte の URL 風の文字列) を隅ごとに出し分け、指先で隅の finder を隠したとき (finder の中心の円、直径は finder の対角線の約 1.3 倍) に実機のカメラで確実に読めることを優先する (背景と見積りは `docs/research/2026-11-27-approach.md`、既定の判断は docs/decisions/DR-0007-robust-defaults.md)。
 
 ## 段階
 
@@ -10,4 +10,4 @@
 4. **誤り訂正の余裕を使う探索**: 方程式で満たしきれない衝突を各ブロックの訂正上限に収め、合計容量を数え上げの上限 (version 9 で通常の 1 枚の 0.63 倍) に近づける。version 9 で元記事の合計 116 文字と比べる
 5. **実機での読み取り**: margin を残した画像を印刷・画面表示して、iPhone のカメラ等で 4 向きとも、指で隠して読めるか確かめる
 
-段階 1-4 は実装済み (docs/findings/2026-11-27-stage3-4-capacity.md は finder の 8x8 を隠す前提、docs/findings/2026-11-27-cover-size.md は指で辺の 30% を隠す既定の前提)。
+段階 1-4 は実装済み (docs/findings/2026-11-27-stage3-4-capacity.md は finder の 8x8 を隠す前提、docs/findings/2026-11-27-cover-disc.md は指先の円で隠す既定の前提)。

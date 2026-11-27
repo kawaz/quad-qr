@@ -12,12 +12,12 @@
 3 層に分け、依存は上から下への一方向にする。
 
 - **コア** (src/qr、src/quad): QR の符号化と 4 frame のモデル・探索。I/O に依存しない
-- **ライブラリ** (src/index.ts が入口、実装は src/api と src/render): コアの上に、利用者の語彙 (内容・隅・version・margin・隠す範囲の大きさ) の関数を置く。package.json の `exports` は `.` (src/index.ts) だけ
+- **ライブラリ** (src/index.ts が入口、実装は src/api と src/render): コアの上に、利用者の語彙 (内容・隅・version・margin・指先の大きさ) の関数を置く。package.json の `exports` は `.` (src/index.ts) だけ
 - **CLI** (src/cli): ライブラリの上の、ファイル・標準出力・PNG・外部の読み取り器を扱う層
 
 公開するもの:
 
-- `generate(contents, options?)`: 内容 1-4 個 (隅へ循環割り当て) か隅ごとの指定。option は `version`、`margin` (最低限残す余裕)、`coverSize` (隠す正方形の一辺、DR-0001)、`ec`、`seed`。version と margin の選び方は DR-0007
+- `generate(contents, options?)`: 内容 1-4 個 (隅へ循環割り当て) か隅ごとの指定。option は `version`、`margin` (最低限残す余裕)、`coverScale` (隅を隠す指先の円の大きさ、DR-0001)、`ec`、`seed`。version と margin の選び方は DR-0007
 - `capacity(version, options?)`
 - `toText(matrix, options?)`、`toSvg(matrix, options?)`: 依存の無い純粋関数
 - 型と定数: `Contents`、`GenerateOptions`、`QuadSymbol`、`CornerView`、`Capacity`、`CapacityOptions`、`Result`、`QuadError`、`Corner`、`CORNERS`、`SUPPORTED_VERSIONS`、`Matrix`、`EcLevel`
@@ -27,7 +27,7 @@
 - generate / capacity は失敗を `Result` (`{ ok: false, error: { kind, message } }`) で返し、例外を投げない。内容が入りきらないことは普通の使い方で起きる。同じ呼び出しで渡す option の範囲外も同じ値で返す (呼び出し側の分岐を 1 つにするため)
 - toText / toSvg は、行列に依らない失敗 (quietZone が負、scale が 0 等) しか持たないので `RangeError` を投げる。返り値を `Result` にすると、失敗しない通常の呼び出しのたびに分岐を書かせることになる
 
-探索の調整 (`--error-policy`、`--format-copies`、`--version-copies`、`--repair-rounds`、`--shared-ec`、`--cover-fill`) は公開しない。CLI は src/api の内部関数 (`generateTuned` / `capacityTuned`) から使う。
+探索の調整 (`--error-policy`、`--format-copies`、`--version-copies`、`--repair-rounds`、`--shared-ec`) は公開しない。CLI は src/api の内部関数 (`generateTuned` / `capacityTuned`) から使う。
 
 PNG はライブラリに含めず CLI 側 (src/cli/png.ts) に置く。SVG があれば画像として足り、PNG の符号化 (zlib) を公開経路に持ち込まずに済む。CLI の `--format png` は verify と、SVG を直接扱えない場面のために残す。
 

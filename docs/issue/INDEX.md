@@ -2,3 +2,4 @@
 
 | date | category | status | issue | title | blocked_by |
 |---|---|---|---|---|---|
+| 2026-11-27 | bug | open | [disc-rim-alignment](./2026-11-27-disc-rim-alignment.md) | 指先の円の縁の外の模様で、読み取り器が隠れた隅を読めないことがある |  |

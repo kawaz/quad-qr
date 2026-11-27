@@ -1,6 +1,6 @@
 # 段階 4 の読み取り器別の実測 (version 4-10 x margin 0-3)
 
-前提: 隠す範囲は finder と separator の 8x8 を白で塗ったもの (`scripts/stage4-readers.ts`)。指で辺の 30% を隠し、肌色・黒等で塗った場合は docs/findings/2026-11-27-cover-size.md。
+前提: 隠す範囲は finder と separator の 8x8 を白で塗ったもの (`scripts/stage4-readers.ts`)。指先の円で隠し、肌色・黒等で塗った場合は docs/findings/2026-11-27-cover-disc.md。
 
 再現: `bun scripts/stage4-readers.ts <出力先> 4 10 0,1,2,3` (約 2.5 分。読み取り器は zxing-cpp / jsQR / zbar / OpenCV classic / OpenCV Aruco)。各 version・margin で 4 frame すべてを読んだ枚数 (/4) を数えた。
 

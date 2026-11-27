@@ -16,7 +16,7 @@
 - 4 個の位置引数でどの割り当ても書ける。option を残すと、位置引数との優先や、option だけで一部の隅を指定したときの残りの隅の扱いを決めて help・completion・テストに載せる必要がある
 - どの隅に何が入ったかは、実行時に標準エラーへ隅ごとに出し、manifest.json と `--format json` にも残る
 
-version は `--version` を省けば DR-0007 の規則で選ぶ (margin 2 を保てる最小の version、そこで入る最大の margin)。どれでも解けなければ、内容の byte 数・探索した範囲・margin・隠す範囲と、内容を短くする (margin を指定していれば下げる、隠す範囲を小さくする) 対処をエラーにする。
+version は `--version` を省けば DR-0007 の規則で選ぶ (margin 2 を保てる最小の version、そこで入る最大の margin)。どれでも解けなければ、内容の byte 数・探索した範囲・margin・cover scale と、内容を短くする (margin を指定していれば下げる、cover scale を小さくする) 対処をエラーにする。
 
 出力は形式 (`--format text|svg|png|json`、カンマ区切りで複数) と出力先 (`--out DIR` か標準出力) を別に選ぶ。
 
@@ -35,13 +35,13 @@ version は `--version` を省けば DR-0007 の規則で選ぶ (margin 2 を保
 - 形式を出力先によらず text に固定する: `--out DIR` で毎回 `--format png` を書かせることになる。verify とつなぐ使い方が一番多い
 - `--covers` を `--out` のとき既定で有効にする: 出力先で変わる既定がもう 1 つ増える。verify のエラー文言で `--covers` を案内する
 - 形式の複数指定を option の繰り返し (`--format png --format svg`) にする: 既存の `--ec L,M` とそろえてカンマ区切りにした
-- version の自動選択で読み取り器の相性まで見る: 外部の読み取り器を生成のたびに走らせることになる。相性は margin でおおむね決まる (docs/findings/2026-11-27-cover-size.md) ので、margin を保つ規則 (DR-0007) で代える
+- version の自動選択で読み取り器の相性まで見る: 外部の読み取り器を生成のたびに走らせることになる。相性は margin でおおむね決まる (docs/findings/2026-11-27-cover-disc.md) ので、margin を保つ規則 (DR-0007) で代える
 
 ## Consequences
 
 - 内容が `--` で始まるときは `--` の後に書く (help に書いた)
 - 4 隅が同じ内容でも、何も隠さない 1 枚が読めるかは読み取り器による (docs/findings/2026-11-27-cli-defaults-readers.md)。「どの隅を隠しても同じ内容が読める」までが保証
-- 自動選択は margin を保つために大きめの version を取るので、内容が長いと探索に数十秒かかる (version 17 で 1 回 10-30 秒)
+- 自動選択は version を小さい方から試すので、どの version にも入らない内容は全 version の探索 (30 byte x 4 で約 1 秒) の後に失敗する
 
 ## 関連
 

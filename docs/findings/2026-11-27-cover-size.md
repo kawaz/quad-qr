@@ -1,7 +1,7 @@
 # 指で隠す範囲 (cover size) ごとの容量と、塗り方ごとの読み取り
 
 - Date: 2026-11-27
-- 前提: 隠す範囲は隅から一辺 N module の正方形。隠れた cell の値は仮定せず、触れる codeword はすべて誤り訂正に任せる (DR-0001)。N の既定は round(0.3 x 辺)
+- 前提: 隠す範囲を隅から一辺 N module の正方形とし、N を辺の 30% (round(0.3 x 辺)) とした測定。隠れた cell の値は仮定せず、触れる codeword はすべて誤り訂正に任せる。version は 20 まで。現在の既定 (指先の円、DR-0001) での測定は docs/findings/2026-11-27-cover-disc.md
 
 ## 判明した事実
 
@@ -133,9 +133,8 @@ Q と H は block に収まっても、4 frame の EC の方程式が M の自�
 
 ## 検証の詳細
 
-再現:
+再現には、正方形の隠し方を測るスクリプトと CLI (`--cover-size`、`--cover-shape`、version 20 までの表) が要る。それらは jj の change `vkktrwzm` (git commit 76c6e71) にある。その版で:
 
-- 隠れる codeword と数え上げ: `coverCodewords`、`coveredPerBlock`、`ecEquationCount` (src/quad/search.ts)
 - 容量: `bun scripts/cover-capacity.ts 9 8,11,16,default 0,1,2,3` (白の仮定は末尾に `white`)
 - 読み取り器: `bun scripts/cover-readers.ts OUT 9,10,11,12,13,14 0,1,2,3 claude.ai openai.com gemini.google.com x.com`
 - 既定の生成: `bun src/cli/main.ts generate claude.ai openai.com gemini.google.com x.com --out OUT --covers --cover-style white,skin,black,red,noise --cover-shape square,circle && bun src/cli/main.ts verify OUT`

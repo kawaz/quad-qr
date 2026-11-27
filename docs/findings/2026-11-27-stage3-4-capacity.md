@@ -1,7 +1,7 @@
 # 段階 3・4: 4 frame 合計の容量と、誤りを置く codeword の探索
 
 - Date: 2026-11-27
-- 前提: 隠す範囲は finder と separator の 8x8 で、そこは白く読まれるとみなす (`--cover-size 8 --cover-fill white`)。指で辺の 30% を隠し、隠れた cell の値を仮定しない既定の容量は docs/findings/2026-11-27-cover-size.md
+- 前提: 隠す範囲は finder と separator の 8x8 で、そこは白く読まれるとみなす (コアの `squareCover(8)` と `fill: "white"`)。指先の円で隠し、隠れた cell の値を仮定しない既定の容量は docs/findings/2026-11-27-cover-disc.md
 
 ## 判明した事実
 
