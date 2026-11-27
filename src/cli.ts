@@ -10,14 +10,27 @@ import { encode } from "./qr/encode.ts";
 import { autoSegment } from "./qr/segments.ts";
 import { EcLevelSchema, MaskSchema, VersionSchema } from "./qr/tables.ts";
 import { COVERED_CORNER_NAMES } from "./quad/geometry.ts";
+import { type CapacityOptions, type CapacityResult, maxEqualLength, maxTotalLength } from "./quad/capacity.ts";
 import { generateQuad, ManifestSchema } from "./quad/generate.ts";
+import { CopyPairSchema } from "./quad/model.ts";
 
-type OptSpec = { name: string; value?: string; help: string };
+/** choices: values offered by the completion (and listed in the help text). */
+type OptSpec = { name: string; value?: string; help: string; choices?: readonly string[] };
 type Command = { name: string; summary: string; usage: string; options: OptSpec[] };
 
 const RENDER_OPTS: OptSpec[] = [
   { name: "scale", value: "PX", help: "pixels per module (default 8)" },
   { name: "quiet-zone", value: "MODULES", help: "white border in modules (default 4)" },
+];
+
+const SEARCH_OPTS: OptSpec[] = [
+  { name: "error-policy", value: "POLICY", help: "codewords left to error correction (default max)", choices: ["none", "cover", "max"] },
+  { name: "margin", value: "N", help: "codewords per block kept free of planned errors, for printing and camera noise (default 0)" },
+  { name: "ec", value: "LEVELS", help: "EC levels the frames may use, comma separated (default L,M,Q,H)" },
+  { name: "shared-ec", help: "all four frames use the same EC level" },
+  { name: "format-copies", value: "MODES", help: "format copy 0,copy 1: exact | near (3 bits off) | free (default exact,near)" },
+  { name: "version-copies", value: "MODES", help: "version copy 0,copy 1, version 7 and up (default free,near)" },
+  { name: "repair-rounds", value: "N", help: "rounds that move contradicting codewords into the planned errors (default 8)" },
 ];
 
 const COMMANDS: Command[] = [
@@ -26,14 +39,22 @@ const COMMANDS: Command[] = [
     summary: "generate a quad symbol and its four covered views",
     usage: "quad-qr generate --version N --bottom-right TEXT --top-right TEXT --top-left TEXT --bottom-left TEXT --out DIR [options]",
     options: [
-      { name: "version", value: "N", help: "symbol version (4 and up read on most readers; version 1 has no solution)" },
+      { name: "version", value: "N", help: "symbol version 2-10 (version 1 has no solution; see quad-qr capacity)" },
       ...COVERED_CORNER_NAMES.map((c) => ({ name: c, value: "TEXT", help: `content read while the ${c} corner is covered` })),
       { name: "out", value: "DIR", help: "output directory (quad.png, cover-<corner>.png, manifest.json)" },
-      { name: "error-policy", value: "POLICY", help: "codewords left to error correction: none | forced-content | forced | max (default max)" },
-      { name: "margin", value: "N", help: "codewords per block kept free of planned errors under max (default 0)" },
-      { name: "second-copy", value: "MODE", help: "second format copy: exact | near | free (default near)" },
+      ...SEARCH_OPTS,
       { name: "seed", value: "N", help: "seed for the unconstrained modules (default 1)" },
       ...RENDER_OPTS,
+    ],
+  },
+  {
+    name: "capacity",
+    summary: "measure how many bytes the four frames can carry at a version",
+    usage: "quad-qr capacity --version N [options]",
+    options: [
+      { name: "version", value: "N", help: "symbol version 1-10" },
+      { name: "unequal", help: "also lengthen single frames beyond the equal maximum (largest total)" },
+      ...SEARCH_OPTS,
     ],
   },
   {
@@ -66,7 +87,7 @@ const COMMANDS: Command[] = [
 const GLOBAL_OPTS: OptSpec[] = [{ name: "help", help: "show help" }];
 
 function helpText(cmd?: Command): string {
-  const fmt = (o: OptSpec): string => `  --${o.name}${o.value ? ` ${o.value}` : ""}`.padEnd(32) + o.help;
+  const fmt = (o: OptSpec): string => `  --${o.name}${o.value ? ` ${o.value}` : ""}`.padEnd(32) + o.help + (o.choices ? `; one of ${o.choices.join(" | ")}` : "");
   if (cmd === undefined) {
     return [
       "quad-qr - QR codes with finders in all four corners; each covered corner reads as a different content",
@@ -109,6 +130,11 @@ function parseArgs(argv: string[], cmd: Command): ParsedArgs | string {
     const spec = known.get(name);
     if (spec === undefined) return `unknown option --${name} for '${cmd.name}' (see quad-qr ${cmd.name} --help)`;
     let value: string | undefined = eq === -1 ? undefined : a.slice(eq + 1);
+    if (spec.value === undefined) {
+      if (value !== undefined) return `--${name} takes no value`;
+      out.options.set(name, "true");
+      continue;
+    }
     if (value === undefined) {
       value = argv[i + 1];
       i++;
@@ -124,19 +150,40 @@ const RenderSchema = v.object({
   scale: v.optional(v.pipe(IntString, v.minValue(1)), "8"),
   "quiet-zone": v.optional(IntString, "4"),
 });
+const Flag = v.pipe(v.optional(v.literal("true")), v.transform((x) => x === "true"));
+const CopyPairString = v.pipe(v.string(), v.transform((x) => x.split(",")), CopyPairSchema);
+const SearchSchema = v.object({
+  version: v.pipe(IntString, VersionSchema),
+  "error-policy": v.optional(v.picklist(["none", "cover", "max"]), "max"),
+  margin: v.optional(IntString, "0"),
+  ec: v.optional(v.pipe(v.string(), v.transform((x) => x.split(",")), v.array(EcLevelSchema), v.minLength(1)), "L,M,Q,H"),
+  "shared-ec": Flag,
+  "format-copies": v.optional(CopyPairString, "exact,near"),
+  "version-copies": v.optional(CopyPairString, "free,near"),
+  "repair-rounds": v.optional(IntString, "8"),
+});
 const GenerateSchema = v.object({
   ...RenderSchema.entries,
-  version: v.pipe(IntString, VersionSchema),
+  ...SearchSchema.entries,
   "bottom-right": v.string(),
   "top-right": v.string(),
   "top-left": v.string(),
   "bottom-left": v.string(),
   out: v.string(),
-  "error-policy": v.optional(v.picklist(["none", "forced-content", "forced", "max"]), "max"),
-  margin: v.optional(IntString, "0"),
-  "second-copy": v.optional(v.picklist(["exact", "near", "free"]), "near"),
   seed: v.optional(IntString, "1"),
 });
+const CapacitySchema = v.object({ ...SearchSchema.entries, unequal: Flag });
+
+function searchOptions(o: v.InferOutput<typeof SearchSchema>): CapacityOptions {
+  return {
+    errorPolicy: o["error-policy"],
+    margin: o.margin,
+    ecLevels: o.ec,
+    sharedEc: o["shared-ec"] === true,
+    info: { format: o["format-copies"], version: o["version-copies"] },
+    repairRounds: o["repair-rounds"],
+  };
+}
 const EncodeSchema = v.object({
   ...RenderSchema.entries,
   text: v.string(),
@@ -161,18 +208,32 @@ async function runGenerate(args: ParsedArgs): Promise<void> {
   const o = parseWith(GenerateSchema, args);
   const contents = COVERED_CORNER_NAMES.map((c) => o[c]);
   const res = await generateQuad(
-    { version: o.version, contents, errorPolicy: o["error-policy"], margin: o.margin, secondCopy: o["second-copy"], seed: o.seed },
+    { ...searchOptions(o), version: o.version, contents, seed: o.seed },
     o.out,
     { scale: o.scale, quietZone: o["quiet-zone"] },
   );
   if (!res.search.ok) {
     const top = [...res.search.conflicts].sort((a, b) => b[1] - a[1]).slice(0, 3);
-    fail(`no symbol found for version ${o.version}: ${res.search.reason}; most frequent conflicts: ${top.map(([k, n]) => `${k} (${n})`).join(", ")}. Try a higher --version or shorter contents.`);
+    fail(`no symbol found for version ${o.version}: ${res.search.reason}; most frequent conflicts: ${top.map(([k, n]) => `${k} (${n})`).join(", ")}. Try a higher --version or shorter contents (quad-qr capacity --version N shows what fits).`);
   }
   res.search.frames.forEach((f, k) => {
-    console.log(`cover ${COVERED_CORNER_NAMES[k]}: ec ${f.ec}, mask ${f.mask}, ${f.errorCodewords.length} planned error codewords, content ${f.content.length} bits`);
+    console.log(`cover ${COVERED_CORNER_NAMES[k]}: ec ${f.ec}, mask ${f.mask}, ${f.errorCodewords.length} planned error codewords, content ${new TextEncoder().encode(contents[k] ?? "").length} B (${f.content.length} bits with header and terminator)`);
   });
   console.log(`wrote ${join(o.out, "quad.png")} and 4 covered views (rank ${res.search.rank} of ${res.search.nVars} unknowns)`);
+}
+
+async function runCapacity(args: ParsedArgs): Promise<void> {
+  const o = parseWith(CapacitySchema, args);
+  const opts = searchOptions(o);
+  const describe = (r: CapacityResult): string => {
+    const total = r.lengths.reduce((a, b) => a + b, 0);
+    const frames = r.result?.frames.map((f) => `${f.ec}/mask ${f.mask}/${f.errorCodewords.length} planned errors`).join(", ") ?? "no symbol";
+    return `${r.lengths.join(" + ")} = ${total} bytes (${frames})`;
+  };
+  const equal = maxEqualLength(o.version, opts);
+  console.log(`version ${o.version}, margin ${o.margin}: equal lengths ${describe(equal)}`);
+  if (o.unequal === true) console.log(`version ${o.version}, margin ${o.margin}: largest total ${describe(maxTotalLength(o.version, opts, equal))}`);
+  console.log("lengths are byte-mode contents, in the order bottom-right, top-right, top-left, bottom-left covered");
 }
 
 async function runEncode(args: ParsedArgs): Promise<void> {
@@ -203,7 +264,9 @@ async function runVerify(args: ParsedArgs): Promise<void> {
 function completionZsh(): string {
   const cmdList = COMMANDS.map((c) => `'${c.name}:${c.summary}'`).join(" ");
   const cases = COMMANDS.map((c) => {
-    const opts = [...c.options, ...GLOBAL_OPTS].map((o) => `'--${o.name}[${o.help.replaceAll("'", "").replaceAll("[", "(").replaceAll("]", ")")}]${o.value ? `:${o.value}:` : ""}'`).join(" ");
+    const opts = [...c.options, ...GLOBAL_OPTS]
+      .map((o) => `'--${o.name}[${o.help.replaceAll("'", "").replaceAll("[", "(").replaceAll("]", ")")}]${o.value ? `:${o.value}:${o.choices ? `(${o.choices.join(" ")})` : ""}` : ""}'`)
+      .join(" ");
     const extra = c.name === "verify" ? " '1:directory:_files -/'" : c.name === "completion" ? " '1:shell:(zsh)'" : "";
     return `    ${c.name}) _arguments ${opts}${extra} ;;`;
   }).join("\n");
@@ -250,6 +313,8 @@ export async function main(argv: string[]): Promise<void> {
       return runEncode(args);
     case "verify":
       return runVerify(args);
+    case "capacity":
+      return runCapacity(args);
     case "completion":
       if ((args.positional[0] ?? "zsh") !== "zsh") fail("only zsh completion is provided");
       process.stdout.write(completionZsh());
