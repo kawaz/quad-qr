@@ -1,5 +1,5 @@
 // Spec of the quad model: four 90-degree frames of one module matrix M, each read with one corner covered.
-// Measured facts behind the expectations are in docs/findings/2026-11-27-stage1-2-quad-v1.md.
+// Measured facts behind the expectations are in docs/findings/2026-11-27-stage1-2-reader-matrix.md.
 
 import { describe, expect, test } from "bun:test";
 import { decodeMatrix } from "../src/qr/decode.ts";
@@ -73,11 +73,10 @@ describe("search", () => {
   });
   // The smallest configuration measured to read on every external reader except jsQR (see findings): version 5,
   // planned errors up to the RS capacity, second format copy within 3 bits. Each frame must decode to its own
-  // content with every block inside its correction capacity. The search space is narrowed to the measured
-  // solution (M, mask 0 for every frame): the full 32^4 walk takes minutes (docs/issue/2026-11-27-search-speed.md).
+  // content with every block inside its correction capacity.
   test("version 5 reads as four different contents", () => {
     const contents = ["N", "E", "S", "W"];
-    const r = searchQuad({ version: 5, contents, errorPolicy: "max", secondCopy: "near", ecLevels: ["M"], masks: [0] });
+    const r = searchQuad({ version: 5, contents, errorPolicy: "max", secondCopy: "near" });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     for (let k = 0; k < 4; k++) {

@@ -26,7 +26,7 @@ const COMMANDS: Command[] = [
     summary: "generate a quad symbol and its four covered views",
     usage: "quad-qr generate --version N --bottom-right TEXT --top-right TEXT --top-left TEXT --bottom-left TEXT --out DIR [options]",
     options: [
-      { name: "version", value: "N", help: "symbol version (2-10; version 1 has no solution, see docs/findings)" },
+      { name: "version", value: "N", help: "symbol version (4 and up read on most readers; version 1 has no solution)" },
       ...COVERED_CORNER_NAMES.map((c) => ({ name: c, value: "TEXT", help: `content read while the ${c} corner is covered` })),
       { name: "out", value: "DIR", help: "output directory (quad.png, cover-<corner>.png, manifest.json)" },
       { name: "error-policy", value: "POLICY", help: "codewords left to error correction: none | forced-content | forced | max (default max)" },

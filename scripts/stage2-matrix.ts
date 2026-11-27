@@ -1,4 +1,4 @@
-// Reader x image matrix for stages 1-2 (docs/findings/2026-11-27-stage1-2-quad-v1.md).
+// Reader x image matrix for stages 1-2 (docs/findings/2026-11-27-stage1-2-reader-matrix.md).
 //   1. standard symbols from the self-made encoder (reader sanity check)
 //   2. for each version, the longest equal-length contents the search finds, rendered with each corner covered
 // Usage: bun scripts/stage2-matrix.ts OUT_DIR [minVersion] [maxVersion]
