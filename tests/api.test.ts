@@ -7,16 +7,22 @@ import { dirname, join, relative } from "node:path";
 import { assignCorners } from "../src/api/generate.ts";
 import { capacity, CORNERS, generate, type QuadSymbol, SUPPORTED_VERSIONS } from "../src/index.ts";
 import { decodeMatrix } from "../src/qr/decode.ts";
-import { coverCells } from "../src/quad/geometry.ts";
+import { coverPaints } from "../src/quad/capacity.ts";
+import { coverCells, defaultCoverSize } from "../src/quad/geometry.ts";
 import { frameView } from "../src/quad/model.ts";
 
-/** Each corner, covered, decodes (in-repo decoder, reader orientation) to the content the result reports for it. */
+/**
+ * Each corner, covered, decodes (in-repo decoder, reader orientation) to the content the result reports for it,
+ * whatever the cover shows (white, dark, random).
+ */
 function expectCornersRead(s: QuadSymbol, expected: Record<string, string>): void {
   CORNERS.forEach((corner, k) => {
     const view = s.corners[corner];
     expect(view.content).toBe(expected[corner] ?? "");
-    const d = decodeMatrix(frameView(s.matrix, k));
-    expect(d.ok && { text: d.text, ec: d.ec, mask: d.mask }).toEqual({ text: view.content, ec: view.ec, mask: view.mask });
+    for (const paint of coverPaints("any")) {
+      const d = decodeMatrix(frameView(s.matrix, k, s.coverSize, paint));
+      expect(d.ok && { text: d.text, ec: d.ec, mask: d.mask }).toEqual({ text: view.content, ec: view.ec, mask: view.mask });
+    }
   });
 }
 
@@ -64,48 +70,54 @@ describe("generate", () => {
     expect(r.ok && r.value.version).toBe(5);
     if (r.ok) expectCornersRead(r.value, contents);
   });
-  // covered is the symbol with that corner's finder square painted white and nothing else changed.
+  // covered is the symbol with that corner's cover square painted white and nothing else changed.
   test("covered views paint only the covered corner white", () => {
     const r = generate(["x"], { version: 4 });
     if (!r.ok) throw new Error(r.error.message);
     const s = r.value;
+    expect(s.coverSize).toBe(defaultCoverSize(4));
     CORNERS.forEach((corner, k) => {
-      const cover = new Set(coverCells(s.matrix.size, k));
+      const cover = new Set(coverCells(s.matrix.size, s.coverSize, k));
       const covered = s.corners[corner].covered;
       for (let m = 0; m < s.matrix.modules.length; m++) expect(covered.modules[m]).toBe(cover.has(m) ? 0 : (s.matrix.modules[m] ?? 0));
     });
   });
-  // Without a version the result is the smallest version whose search succeeds; every smaller version fails.
-  test.each([
-    [["n", "e", "s", "w"]],
-    [["n0123456789", "e123456789a", "s23456789ab", "w3456789abc"]],
-  ])("the version defaults to the smallest that fits (%p)", (contents) => {
+  // DR-0007: without a version, the smallest version that keeps margin 2 (the margin is a minimum), then the
+  // largest margin that still fits there. One byte per corner keeps margin 2 first at version 8.
+  test("the version defaults to the smallest that keeps margin 2, at the largest margin there", () => {
+    const contents = ["n", "e", "s", "w"];
     const r = generate(contents);
     if (!r.ok) throw new Error(r.error.message);
-    for (const smaller of SUPPORTED_VERSIONS.filter((x) => x < r.value.version)) expect(generate(contents, { version: smaller }).ok).toBe(false);
-    expect(generate(contents, { version: r.value.version }).ok).toBe(true);
+    expect(r.value.margin).toBeGreaterThanOrEqual(2);
+    for (const smaller of SUPPORTED_VERSIONS.filter((x) => x < r.value.version)) expect(generate(contents, { version: smaller, margin: 2 }).ok).toBe(false);
+    expect(generate(contents, { version: r.value.version, margin: r.value.margin + 1 }).ok).toBe(false);
+    expect(r.value.coverSize).toBe(defaultCoverSize(r.value.version));
   });
-  test("the margin is part of the fit", () => {
+  // A fixed version keeps the largest margin that fits; version 9 carries 5 bytes per corner with margin 1 but not 2.
+  test("a fixed version keeps the largest margin that fits", () => {
     const contents = ["n0123", "e1234", "s2345", "w3456"];
-    const loose = generate(contents);
-    const tight = generate(contents, { margin: 2 });
-    if (!loose.ok || !tight.ok) throw new Error("no symbol");
-    expect(tight.value.margin).toBe(2);
-    expect(tight.value.version).toBeGreaterThanOrEqual(loose.value.version);
+    const r = generate(contents, { version: 9 });
+    expect(r.ok && [r.value.version, r.value.margin]).toEqual([9, 1]);
+    // A given margin is a minimum: asking for 2 there has no symbol.
+    const tight = generate(contents, { version: 9, margin: 2 });
+    expect(!tight.ok && tight.error.kind).toBe("no-symbol");
   });
   // The failure names the cause (sizes, range searched) and what to change.
-  test("contents beyond version 10 fail with the sizes and a remedy", () => {
+  test("contents beyond every version fail with the sizes and a remedy", () => {
     const r = generate(["x".repeat(60)]);
-    expect(!r.ok && r.error).toEqual({ kind: "no-symbol", message: "contents of 60, 60, 60, 60 bytes fit no version from 2 to 10 with margin 0; shorten the contents or lower the margin" });
+    expect(!r.ok && r.error).toEqual({ kind: "no-symbol", message: "contents of 60, 60, 60, 60 bytes fit no version (2-14, 17, 20) with any margin and the default cover size; shorten the contents or give a smaller cover size" });
   });
   test("contents beyond a fixed version fail with a remedy", () => {
-    const r = generate(["n0123456789abcdef"], { version: 3 });
+    const r = generate(["n0123456789abcdef"], { version: 5, margin: 0 });
     expect(!r.ok && r.error.kind).toBe("no-symbol");
-    expect(!r.ok && r.error.message).toContain("no symbol at version 3 carries contents of 17, 17, 17, 17 bytes with margin 0; try a higher version");
+    expect(!r.ok && r.error.message).toBe("no symbol at version 5 carries contents of 17, 17, 17, 17 bytes with margin 0 or more and the default cover size; try a higher version (or omit it), shorter contents, a lower margin or a smaller cover size");
   });
   test.each([
     [{ version: 1 }, "version 1 has too few free modules"],
-    [{ version: 11 }, "the tables stop at version 10"],
+    [{ version: 21 }, "the tables stop at version 20"],
+    [{ version: 15 }, "alignment patterns do not line up"],
+    [{ coverSize: 7 }, "coverSize must be 8 or more"],
+    [{ version: 2, coverSize: 17 }, "coverSize 17 is too large for version 2 (at most 16"],
     [{ version: 2.5 }, "version must be an integer"],
     [{ margin: -1 }, "margin must be 0 or more"],
     [{ ec: [] }, "ec needs at least one level"],
@@ -118,12 +130,14 @@ describe("generate", () => {
 
 describe("capacity", () => {
   // Same measured bound as tests/quad.test.ts, through the public entry.
-  test("version 4 carries at least 10 bytes per corner", () => {
-    const r = capacity(4);
+  // With the cover no larger than the finder square, version 4 still reaches the counting bound of 10 bytes.
+  test("version 4 carries at least 10 bytes per corner under the finder-square cover", () => {
+    const r = capacity(4, { coverSize: 8 });
+    expect(r.ok && r.value).toMatchObject({ coverSize: 8 });
     expect(r.ok && r.value.equal).toBeGreaterThanOrEqual(10);
   });
   test("unequal lengths reach at least the equal total", () => {
-    const r = capacity(3, { unequal: true });
+    const r = capacity(4, { coverSize: 8, unequal: true });
     if (!r.ok) throw new Error(r.error.message);
     const total = CORNERS.reduce((a, c) => a + (r.value.unequal?.[c] ?? 0), 0);
     expect(total).toBeGreaterThanOrEqual(4 * r.value.equal);

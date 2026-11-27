@@ -3,7 +3,7 @@
 
 import * as v from "valibot";
 import { maxEqualLength, maxTotalLength } from "../quad/capacity.ts";
-import { byCorner, type Corner, invalidOption, type Result, SharedOptionsEntries, VersionOptionSchema } from "./common.ts";
+import { byCorner, type Corner, coverSizeAt, coverSizeRangeMessage, invalidOption, type Result, SharedOptionsEntries, VersionOptionSchema } from "./common.ts";
 import type { SearchTuning } from "./generate.ts";
 
 const CapacityOptionsSchema = v.object({
@@ -18,7 +18,7 @@ export type CapacityOptions = v.InferInput<typeof CapacityOptionsSchema>;
  * unequal (with options.unequal): bytes per corner of the largest total found by lengthening one corner at a time.
  * Byte-mode contents; digits-only or upper-case contents pack tighter.
  */
-export type Capacity = { version: number; margin: number; equal: number; unequal?: Record<Corner, number> };
+export type Capacity = { version: number; margin: number; coverSize: number; equal: number; unequal?: Record<Corner, number> };
 
 export function capacity(version: number, options: CapacityOptions = {}): Result<Capacity> {
   return capacityTuned(version, options, {});
@@ -30,9 +30,12 @@ export function capacityTuned(version: number, options: CapacityOptions, tuning:
   const o = v.safeParse(CapacityOptionsSchema, options);
   if (!o.success) return invalidOption(o.issues);
   const margin = o.output.margin ?? 0;
-  const search = { ...tuning, errorPolicy: tuning.errorPolicy ?? "max", margin, ...(o.output.ec === undefined ? {} : { ecLevels: o.output.ec }) };
+  const coverSize = coverSizeAt(version, o.output.coverSize);
+  if (coverSize === undefined) return { ok: false, error: { kind: "invalid-option", message: coverSizeRangeMessage(version, o.output.coverSize ?? 0) } };
+  const { coverFill, ...rest } = tuning;
+  const search = { ...rest, errorPolicy: rest.errorPolicy ?? "max", margin, cover: { size: coverSize, fill: coverFill ?? "any" }, ...(o.output.ec === undefined ? {} : { ecLevels: o.output.ec }) };
   const equal = maxEqualLength(version, search);
-  const value: Capacity = { version, margin, equal: equal.lengths[0] ?? 0 };
+  const value: Capacity = { version, margin, coverSize, equal: equal.lengths[0] ?? 0 };
   if (o.output.unequal === true) {
     const lengths = maxTotalLength(version, search, equal).lengths;
     value.unequal = byCorner((_, k) => lengths[k] ?? 0);
