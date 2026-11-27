@@ -7,7 +7,7 @@ import { decodeMatrix } from "../src/qr/decode.ts";
 import { encode } from "../src/qr/encode.ts";
 import { formatBits, versionBits } from "../src/qr/info.ts";
 import { rsDecode, rsEncode } from "../src/qr/rs.ts";
-import { autoSegment, parseMessage } from "../src/qr/segments.ts";
+import { autoSegment, optimalSegments, parseMessage } from "../src/qr/segments.ts";
 import { blockLayout, EC_LEVELS, MAX_VERSION } from "../src/qr/tables.ts";
 
 describe("format and version information", () => {
@@ -70,5 +70,28 @@ describe("message parser", () => {
   // An undefined mode indicator (here 1100) is a decode failure, which is what the cover-forced header produces.
   test("rejects an undefined mode indicator", () => {
     expect(parseMessage(new Uint8Array([0xc0, 0x00]), 1).ok).toBe(false);
+  });
+});
+
+describe("segments", () => {
+  // The fewest bits, without changing the text: upper-case letters, digits and " $%*+-./:" pack 2 in 11 bits,
+  // digits 3 in 10; lower case needs byte mode. A short run inside another mode is not worth a header.
+  test.each([
+    ["claude.ai", [["byte", "claude.ai"]]],
+    ["CLAUDE.AI", [["alphanumeric", "CLAUDE.AI"]]],
+    ["HTTPS://CLAUDE.AI/abc", [["alphanumeric", "HTTPS://CLAUDE.AI/"], ["byte", "abc"]]],
+    ["x.com/1234567890123", [["byte", "x.com/"], ["numeric", "1234567890123"]]],
+    ["a12b", [["byte", "a12b"]]],
+    ["", [["numeric", ""]]],
+  ])("%p", (text, expected) => {
+    expect(optimalSegments(text, 9).map((s) => [s.mode, s.text])).toEqual(expected);
+  });
+});
+
+describe("mixed segments", () => {
+  // A split stream (alphanumeric then byte, byte then numeric) decodes back to the same text.
+  test.each(["HTTPS://CLAUDE.AI/abc", "x.com/1234567890123"])("%p round-trips", (text) => {
+    const d = decodeMatrix(encode(optimalSegments(text, 2), { ec: "M", version: 2 }).matrix);
+    expect(d.ok && d.text).toBe(text);
   });
 });

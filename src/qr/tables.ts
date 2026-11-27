@@ -1,5 +1,7 @@
 // Version tables from ISO/IEC 18004 (Table 9 error correction blocks, Annex E alignment pattern positions).
-// Only versions 1-10 are carried: the roadmap targets version 9 at most, and untested rows would be unverified data.
+// Versions 1-20 are carried; every row is checked by the codeword count of the layout (tests/qr.test.ts) and by
+// reading a standard symbol of each version and EC level with the external readers
+// (docs/findings/2026-11-27-cover-size.md).
 
 import * as v from "valibot";
 
@@ -8,7 +10,7 @@ export const EcLevelSchema = v.picklist(EC_LEVELS);
 export type EcLevel = v.InferOutput<typeof EcLevelSchema>;
 
 export const MIN_VERSION = 1;
-export const MAX_VERSION = 10;
+export const MAX_VERSION = 20;
 export const VersionSchema = v.pipe(v.number(), v.integer(), v.minValue(MIN_VERSION), v.maxValue(MAX_VERSION));
 
 export const MaskSchema = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(7));
@@ -31,6 +33,16 @@ const EC_TABLE: Record<number, Record<EcLevel, EcRow>> = {
   8: { L: { ecPerBlock: 24, groups: [[2, 97]] }, M: { ecPerBlock: 22, groups: [[2, 38], [2, 39]] }, Q: { ecPerBlock: 22, groups: [[4, 18], [2, 19]] }, H: { ecPerBlock: 26, groups: [[4, 14], [2, 15]] } },
   9: { L: { ecPerBlock: 30, groups: [[2, 116]] }, M: { ecPerBlock: 22, groups: [[3, 36], [2, 37]] }, Q: { ecPerBlock: 20, groups: [[4, 16], [4, 17]] }, H: { ecPerBlock: 24, groups: [[4, 12], [4, 13]] } },
   10: { L: { ecPerBlock: 18, groups: [[2, 68], [2, 69]] }, M: { ecPerBlock: 26, groups: [[4, 43], [1, 44]] }, Q: { ecPerBlock: 24, groups: [[6, 19], [2, 20]] }, H: { ecPerBlock: 28, groups: [[6, 15], [2, 16]] } },
+  11: { L: { ecPerBlock: 20, groups: [[4, 81]] }, M: { ecPerBlock: 30, groups: [[1, 50], [4, 51]] }, Q: { ecPerBlock: 28, groups: [[4, 22], [4, 23]] }, H: { ecPerBlock: 24, groups: [[3, 12], [8, 13]] } },
+  12: { L: { ecPerBlock: 24, groups: [[2, 92], [2, 93]] }, M: { ecPerBlock: 22, groups: [[6, 36], [2, 37]] }, Q: { ecPerBlock: 26, groups: [[4, 20], [6, 21]] }, H: { ecPerBlock: 28, groups: [[7, 14], [4, 15]] } },
+  13: { L: { ecPerBlock: 26, groups: [[4, 107]] }, M: { ecPerBlock: 22, groups: [[8, 37], [1, 38]] }, Q: { ecPerBlock: 24, groups: [[8, 20], [4, 21]] }, H: { ecPerBlock: 22, groups: [[12, 11], [4, 12]] } },
+  14: { L: { ecPerBlock: 30, groups: [[3, 115], [1, 116]] }, M: { ecPerBlock: 24, groups: [[4, 40], [5, 41]] }, Q: { ecPerBlock: 20, groups: [[11, 16], [5, 17]] }, H: { ecPerBlock: 24, groups: [[11, 12], [5, 13]] } },
+  15: { L: { ecPerBlock: 22, groups: [[5, 87], [1, 88]] }, M: { ecPerBlock: 24, groups: [[5, 41], [5, 42]] }, Q: { ecPerBlock: 30, groups: [[5, 24], [7, 25]] }, H: { ecPerBlock: 24, groups: [[11, 12], [7, 13]] } },
+  16: { L: { ecPerBlock: 24, groups: [[5, 98], [1, 99]] }, M: { ecPerBlock: 28, groups: [[7, 45], [3, 46]] }, Q: { ecPerBlock: 24, groups: [[15, 19], [2, 20]] }, H: { ecPerBlock: 30, groups: [[3, 15], [13, 16]] } },
+  17: { L: { ecPerBlock: 28, groups: [[1, 107], [5, 108]] }, M: { ecPerBlock: 28, groups: [[10, 46], [1, 47]] }, Q: { ecPerBlock: 28, groups: [[1, 22], [15, 23]] }, H: { ecPerBlock: 28, groups: [[2, 14], [17, 15]] } },
+  18: { L: { ecPerBlock: 30, groups: [[5, 120], [1, 121]] }, M: { ecPerBlock: 26, groups: [[9, 43], [4, 44]] }, Q: { ecPerBlock: 28, groups: [[17, 22], [1, 23]] }, H: { ecPerBlock: 28, groups: [[2, 14], [19, 15]] } },
+  19: { L: { ecPerBlock: 28, groups: [[3, 113], [4, 114]] }, M: { ecPerBlock: 26, groups: [[3, 44], [11, 45]] }, Q: { ecPerBlock: 26, groups: [[17, 21], [4, 22]] }, H: { ecPerBlock: 26, groups: [[9, 13], [16, 14]] } },
+  20: { L: { ecPerBlock: 28, groups: [[3, 107], [5, 108]] }, M: { ecPerBlock: 26, groups: [[3, 41], [13, 42]] }, Q: { ecPerBlock: 30, groups: [[15, 24], [5, 25]] }, H: { ecPerBlock: 28, groups: [[15, 15], [10, 16]] } },
 };
 
 const ALIGNMENT_POSITIONS: Record<number, readonly number[]> = {
@@ -44,6 +56,16 @@ const ALIGNMENT_POSITIONS: Record<number, readonly number[]> = {
   8: [6, 24, 42],
   9: [6, 26, 46],
   10: [6, 28, 50],
+  11: [6, 30, 54],
+  12: [6, 32, 58],
+  13: [6, 34, 62],
+  14: [6, 26, 46, 66],
+  15: [6, 26, 48, 70],
+  16: [6, 26, 50, 74],
+  17: [6, 30, 54, 78],
+  18: [6, 30, 56, 82],
+  19: [6, 30, 58, 86],
+  20: [6, 34, 62, 90],
 };
 
 export type BlockLayout = {
@@ -80,6 +102,7 @@ export function symbolSize(version: number): number {
 
 /** Bit length of the character count indicator. */
 export function charCountBits(version: number, mode: "numeric" | "alphanumeric" | "byte"): number {
+  // Versions 10-26 (the tables stop at 20); 27-40 would use 14 / 13 / 16.
   const small = version <= 9;
   switch (mode) {
     case "numeric":

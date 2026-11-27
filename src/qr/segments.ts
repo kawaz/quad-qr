@@ -28,6 +28,110 @@ export function autoSegment(text: string): Segment {
   return { mode: "byte", text };
 }
 
+const MODES: readonly Mode[] = ["numeric", "alphanumeric", "byte"];
+
+function encodable(mode: Mode, ch: string): boolean {
+  if (mode === "numeric") return ch >= "0" && ch <= "9";
+  if (mode === "alphanumeric") return ALNUM.includes(ch);
+  return true;
+}
+
+/**
+ * Splits the text into the segments with the fewest bits at the version (mode switches cost a header, so a short
+ * run of digits inside a byte segment stays byte). The text itself is never changed: lower-case letters need byte
+ * mode, so an URL written in upper case (scheme and host are case-insensitive) packs tighter, but only the caller
+ * may decide that.
+ *
+ * Exact dynamic programming over (mode, characters in the unfinished group): numeric groups 3 digits in 10 bits
+ * (4 / 7 bits for 1 / 2 left over), alphanumeric 2 characters in 11 bits (6 for 1), byte 8 bits per UTF-8 byte.
+ */
+export function optimalSegments(text: string, version: number): Segment[] {
+  const chars = [...text];
+  // An empty content keeps one empty segment, as autoSegment gives it.
+  if (chars.length === 0) return [autoSegment(text)];
+  // State: mode index * 3 + characters in the unfinished group. cost: bits of finished groups and headers.
+  type Node = { cost: number; prev: number; start: boolean };
+  const STATES = 9;
+  const partial = (state: number): number => {
+    const mode = MODES[Math.floor(state / 3)];
+    const r = state % 3;
+    if (mode === "numeric") return [0, 4, 7][r] ?? 0;
+    if (mode === "alphanumeric") return r === 1 ? 6 : 0;
+    return 0;
+  };
+  const header = (mode: Mode): number => 4 + charCountBits(version, mode);
+  const table: Node[][] = [];
+  let prevRow: Node[] | undefined;
+  for (const ch of chars) {
+    const row: Node[] = Array.from({ length: STATES }, () => ({ cost: Number.POSITIVE_INFINITY, prev: -1, start: false }));
+    MODES.forEach((mode, mi) => {
+      if (!encodable(mode, ch)) return;
+      const add = (from: number, base: number, start: boolean, r: number): void => {
+        // Appending the character to a group of r characters in this mode.
+        let cost = base;
+        let next = r + 1;
+        if (mode === "numeric" && next === 3) {
+          cost += 10;
+          next = 0;
+        } else if (mode === "alphanumeric" && next === 2) {
+          cost += 11;
+          next = 0;
+        } else if (mode === "byte") {
+          cost += 8 * new TextEncoder().encode(ch).length;
+          next = 0;
+        }
+        const cell = row[mi * 3 + next];
+        if (cell !== undefined && cost < cell.cost) {
+          cell.cost = cost;
+          cell.prev = from;
+          cell.start = start;
+        }
+      };
+      if (prevRow === undefined) {
+        add(-1, header(mode), true, 0);
+        return;
+      }
+      // Continuing is tried first, so a switch only wins when strictly cheaper (fewer segments on ties).
+      prevRow.forEach((node, state) => {
+        if (Number.isFinite(node.cost) && Math.floor(state / 3) === mi) add(state, node.cost, false, state % 3);
+      });
+      prevRow.forEach((node, state) => {
+        if (!Number.isFinite(node.cost) || Math.floor(state / 3) === mi) return;
+        add(state, node.cost + partial(state) + header(mode), true, 0);
+      });
+    });
+    table.push(row);
+    prevRow = row;
+  }
+  const last = table.at(-1) ?? [];
+  let best = -1;
+  let bestCost = Number.POSITIVE_INFINITY;
+  last.forEach((node, state) => {
+    const total = node.cost + partial(state);
+    if (total < bestCost) {
+      bestCost = total;
+      best = state;
+    }
+  });
+  // Walk back, cutting a new segment wherever a node started one.
+  const modes: Mode[] = new Array<Mode>(chars.length);
+  const starts: boolean[] = new Array<boolean>(chars.length).fill(false);
+  for (let i = chars.length - 1, state = best; i >= 0; i--) {
+    const node = table[i]?.[state];
+    if (node === undefined) throw new Error("segment table walk left the table");
+    modes[i] = MODES[Math.floor(state / 3)] ?? "byte";
+    starts[i] = node.start;
+    state = node.prev;
+  }
+  const out: Segment[] = [];
+  chars.forEach((ch, i) => {
+    const cur = out.at(-1);
+    if (starts[i] === true || cur === undefined) out.push({ mode: modes[i] ?? "byte", text: ch });
+    else cur.text += ch;
+  });
+  return out;
+}
+
 export function segmentBitLength(seg: Segment, version: number): number {
   const header = 4 + charCountBits(version, seg.mode);
   switch (seg.mode) {
