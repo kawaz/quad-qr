@@ -11,7 +11,7 @@ import { decodeMatrix } from "../src/qr/decode.ts";
 import { blockLayout } from "../src/qr/tables.ts";
 import { maxEqualLength, probeContent } from "../src/quad/capacity.ts";
 import { COVERED_CORNER_NAMES, FRAME_COUNT } from "../src/quad/geometry.ts";
-import { MIN_COVER_SIZE } from "../src/quad/geometry.ts";
+import { squareCover } from "../src/quad/geometry.ts";
 import { coverCorner, frameView } from "../src/quad/model.ts";
 import { type Expectation, READER_NAMES, type Verdict, verdictTable, verify } from "../src/cli/readers.ts";
 
@@ -30,7 +30,7 @@ const cases: Case[] = [];
 for (let version = minVersion; version <= maxVersion; version++) {
   for (const margin of margins) {
     const t0 = performance.now();
-    const cap = maxEqualLength(version, { errorPolicy: "max", margin, cover: { size: MIN_COVER_SIZE, fill: "white" } });
+    const cap = maxEqualLength(version, { errorPolicy: "max", margin, cover: { area: squareCover(8), fill: "white" } });
     const ms = Math.round(performance.now() - t0);
     const r = cap.result;
     const length = cap.lengths[0] ?? 0;
@@ -43,11 +43,11 @@ for (let version = minVersion; version <= maxVersion; version++) {
     for (let k = 0; k < FRAME_COUNT; k++) {
       const f = r.frames[k];
       if (f === undefined) continue;
-      const d = decodeMatrix(frameView(r.matrix, k, MIN_COVER_SIZE));
+      const d = decodeMatrix(frameView(r.matrix, k, squareCover(8)));
       const ecCap = Math.floor(blockLayout(version, f.ec).ecPerBlock / 2);
       const errors = d.ok ? `errors/block ${d.errorsPerBlock.join(",")} of ${ecCap}` : `own decoder: ${d.reason}`;
       const file = join(out, `v${version}-m${margin}-cover-${COVERED_CORNER_NAMES[k]}.png`);
-      await Bun.write(file, encodePng(rasterize(coverCorner(r.matrix, k, MIN_COVER_SIZE))));
+      await Bun.write(file, encodePng(rasterize(coverCorner(r.matrix, k, squareCover(8)))));
       expectations.push({
         file,
         label: `v${version} m${margin} cover ${COVERED_CORNER_NAMES[k]} ${f.ec}/mask ${f.mask}/${f.errorCodewords.length} planned/${errors}/info mismatches ${r.infoMismatches[k] ?? "?"}`,

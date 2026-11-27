@@ -3,10 +3,12 @@
 
 import { describe, expect, test } from "bun:test";
 import { decodeMatrix } from "../src/qr/decode.ts";
-import { COVERED_CORNER_NAMES, coverCells, defaultCoverSize, frameToM, MIN_COVER_SIZE, quadGeometry } from "../src/quad/geometry.ts";
+import { COVERED_CORNER_NAMES, coverCells, coverScaleLimit, DEFAULT_COVER_SCALE, discCover, frameToM, QUAD_VERSIONS, quadGeometry, squareCover } from "../src/quad/geometry.ts";
+import { layoutFor, Role } from "../src/qr/layout.ts";
+import { alignmentPositions, symbolSize } from "../src/qr/tables.ts";
 import { Gf2System, flipBit } from "../src/quad/gf2.ts";
 import { blockLayout } from "../src/qr/tables.ts";
-import { coverPaints, maxEqualLength, probeContent } from "../src/quad/capacity.ts";
+import { coverPaints, maxEqualLength } from "../src/quad/capacity.ts";
 import { type CoverModel, DEFAULT_INFO_COPIES, frameView, QuadModel, wrongInfoCopies } from "../src/quad/model.ts";
 import { coverCodewords, coveredPerBlock, infoAssignments, type SearchResult, searchQuad } from "../src/quad/search.ts";
 
@@ -15,7 +17,7 @@ import { coverCodewords, coveredPerBlock, infoAssignments, type SearchResult, se
  * search mechanics below were measured on this model (docs/findings/2026-11-27-stage3-4-capacity.md); the cover a
  * finger makes is the default and has its own tests.
  */
-const FINDER_WHITE: CoverModel = { size: MIN_COVER_SIZE, fill: "white" };
+const FINDER_WHITE: CoverModel = { area: squareCover(8), fill: "white" };
 
 describe("GF(2) elimination", () => {
   // x0 + x1 = 1, x1 = 1  ->  x0 = 0; then x0 = 1 contradicts and must be reported (the search prunes on it).
@@ -54,31 +56,76 @@ describe("geometry", () => {
     expect(corners).toEqual([(n - 1) * n + (n - 1), n - 1, 0, (n - 1) * n]);
     expect(COVERED_CORNER_NAMES).toEqual(["bottom-right", "top-right", "top-left", "bottom-left"]);
   });
-  // The smallest cover of frame k is exactly M's finder + separator at that corner, which M keeps fixed because
-  // the three other frames see that finder.
-  test.each([1, 2, 5, 7])("the smallest cover is M's fixed finder square (version %i)", (version) => {
-    const geo = quadGeometry(version, MIN_COVER_SIZE);
-    for (let k = 0; k < 4; k++) for (const m of coverCells(geo.size, MIN_COVER_SIZE, k)) expect(geo.fixed[m]).not.toBe(-1);
-  });
-  // A finger hides about 30% of the side: round(0.3 x (4V + 17)), at least the finder square. Version 9 (53
-  // modules) gives 16, the size measured on a phone.
-  test.each([
-    [2, 8],
-    [3, 9],
-    [5, 11],
-    [9, 16],
-    [10, 17],
-    [15, 23],
-  ])("default cover size of version %i is %i", (version, size) => expect(defaultCoverSize(version)).toBe(size));
-  // A cover that would reach the frame's other finders, timing or info copies is not a corner any more.
-  test("cover sizes outside 8 .. side - 9 are rejected", () => {
-    expect(() => quadGeometry(9, 7)).toThrow(RangeError);
-    expect(() => quadGeometry(9, 45)).toThrow(RangeError);
-    expect(quadGeometry(9, 44).coverSize).toBe(44);
+  // The finder square of frame k (its covered corner) is exactly M's finder + separator at that corner, which M
+  // keeps fixed because the three other frames see that finder.
+  test.each([1, 2, 5, 7])("the finder square of the cover is M's fixed finder square (version %i)", (version) => {
+    const geo = quadGeometry(version, squareCover(8));
+    for (let k = 0; k < 4; k++) for (const m of coverCells(geo, k)) expect(geo.fixed[m]).not.toBe(-1);
   });
   // 441 cells - 4 x 64 finder squares - 4 x 5 timing cells = 165 free cells in version 1.
   test("version 1 has 165 free cells", () => {
     expect(new QuadModel(1, { info: DEFAULT_INFO_COPIES, cover: FINDER_WHITE, errorCodewordBudget: 0 }).varCell.length).toBe(165);
+  });
+});
+
+describe("the fingertip cover (a disc on the corner's finder)", () => {
+  // The disc is centred on the finder (3.5 modules from both edges) with diameter scale x 7 sqrt 2, and every module
+  // it touches (closed disc, so a module the rim only grazes counts) is hidden. The hidden set is given in offsets
+  // from the corner, so it is the same number of modules at every version: a fingertip does not grow with the
+  // symbol. Counts: scale 1 = 74 (the 8 x 8 finder square and 10 more), 1.3 = 95, 1.6 = 132, 2 = 173.
+  test.each([
+    [1, 74],
+    [1.3, 95],
+    [1.6, 132],
+    [2, 173],
+  ])("scale %d hides %i modules", (scale, count) => expect(discCover(scale).offsets.length).toBe(count));
+  // Scale 1 is the smallest disc that hides the whole finder (its diagonal equals the finder's); it touches the
+  // separator's inner corner (7, 7) exactly at the rim, so the 8 x 8 square is hidden whole and no separator cell
+  // reads as a visible white module in frame k.
+  test("scale 1 hides the finder and its separator", () => {
+    const hidden = new Set(discCover(1).offsets.map(([r, c]) => `${r},${c}`));
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) expect(hidden.has(`${r},${c}`)).toBe(true);
+  });
+  // Every version gets the same cells (offsets from the corner), mapped into each frame's bottom-right.
+  test.each(QUAD_VERSIONS)("version %i hides the same modules in every frame", (version) => {
+    const geo = quadGeometry(version, discCover(DEFAULT_COVER_SCALE));
+    expect(geo.coverFrameCells.length).toBe(95);
+    for (let k = 0; k < 4; k++) expect(new Set(coverCells(geo, k)).size).toBe(95);
+  });
+  // The disc may hide the frame's data, remainder and the alignment pattern next to the corner, nothing else: at the
+  // limit it would reach format copy 1 (16 modules from the corner at version 2). The default 1.3 fits every version.
+  test("the scale limit is where the disc reaches the frame's other patterns", () => {
+    expect(coverScaleLimit(2)).toBeCloseTo(12.5 / (3.5 * Math.SQRT2), 6);
+    for (const v of QUAD_VERSIONS) expect(coverScaleLimit(v)).toBeGreaterThan(DEFAULT_COVER_SCALE);
+    expect(() => quadGeometry(2, discCover(2.6))).toThrow(/reaches the frame's other finders/);
+    expect(quadGeometry(2, discCover(2.5)).coverFrameCells.length).toBeGreaterThan(0);
+  });
+  // A cover that leaves part of the finder visible would show a fourth finder to the reader.
+  test("a cover must hide the whole finder", () => {
+    expect(() => quadGeometry(5, squareCover(6))).toThrow(/whole finder/);
+  });
+  // The alignment pattern next to the covered corner (centred 6 modules from it at every version) overlaps M's
+  // finder and is touched by every disc; it is left free in M (not drawn) wherever the disc leaves it visible. Every
+  // other alignment pattern is far from the disc and stays fixed, the same in all four frames.
+  test.each(QUAD_VERSIONS)("only the alignment pattern at the corner is left free (version %i)", (version) => {
+    for (const scale of [1, DEFAULT_COVER_SCALE]) {
+      const geo = quadGeometry(version, discCover(scale));
+      const layout = layoutFor(version);
+      const freeAlignment = new Set<number>();
+      layout.role.forEach((role, f) => {
+        if (role !== Role.alignment) return;
+        const m = geo.frameCell[0]?.[f] ?? 0;
+        if ((geo.fixed[m] ?? -1) === -1) freeAlignment.add(layout.index[f] ?? -1);
+      });
+      const last = layout.alignmentCenters.findIndex(([r, c]) => r === layout.size - 7 && c === layout.size - 7);
+      expect([...freeAlignment]).toEqual([last]);
+    }
+  });
+  // The four frames are quarter turns of M, so their alignment patterns land on the same cells only when the
+  // positions p and side - 1 - p pair up. They do at every supported version (2-10).
+  test.each(QUAD_VERSIONS)("alignment positions are symmetric (version %i)", (version) => {
+    const p = alignmentPositions(version);
+    expect(p.map((x) => symbolSize(version) - 1 - x).sort((a, b) => a - b)).toEqual([...p]);
   });
 });
 
@@ -91,7 +138,7 @@ function expectReads(r: SearchResult, contents: readonly string[]): void {
   if (!r.ok) return;
   for (let k = 0; k < 4; k++) {
     for (const paint of coverPaints(r.cover.fill)) {
-      const view = frameView(r.matrix, k, r.cover.size, paint);
+      const view = frameView(r.matrix, k, r.cover.area, paint);
       const d = decodeMatrix(view);
       expect(d.ok && d.text).toBe(contents[k] ?? "");
       expect(d.ok && d.formatDistance).toBe(0);
@@ -148,7 +195,7 @@ describe("search", () => {
     expectReads(r, contents);
     if (!r.ok) return;
     for (let k = 0; k < 4; k++) {
-      const d = decodeMatrix(frameView(r.matrix, k, MIN_COVER_SIZE));
+      const d = decodeMatrix(frameView(r.matrix, k, squareCover(8)));
       const cap = Math.floor(blockLayout(6, r.frames[k]?.ec ?? "H").ecPerBlock / 2);
       expect(d.ok && Math.max(...d.errorsPerBlock)).toBeLessThanOrEqual(cap - 2);
     }
@@ -164,44 +211,46 @@ describe("capacity", () => {
   });
 });
 
-describe("finger-sized cover (nothing assumed under it)", () => {
-  // Version 9 hides 16 x 16 modules per corner by default: 32 of its 292 codewords have a bit there, 16 per block at
-  // L (correction capacity 15) and 7 at M (capacity 11). A reader may see a finger, a shadow or noise, so every one
-  // of them is read wrong by design and no equation reads a covered cell; L cannot absorb them and is not used.
-  test("every covered codeword is a planned error and L is not used (version 9)", () => {
-    const contents = ["claude.ai", "x.com", "n1", "w2"];
-    const r = searchQuad({ version: 9, contents, errorPolicy: "max" });
-    expectReads(r, contents);
+describe("fingertip cover in the search (nothing assumed under it)", () => {
+  const SITES = ["claude.ai", "openai.com", "gemini.google.com", "x.com"];
+  // The default disc (scale 1.3, 95 modules) touches 11 of version 5's 134 codewords. A reader may see a finger, a
+  // shadow or noise there, so every one of them is read wrong by design and no equation reads a covered cell. L's
+  // single block corrects 13, so L is usable and keeps margin 2 (13 - 11): the four site names fit there, which is
+  // the default the library picks for them (smallest version keeping margin 2).
+  test("every covered codeword is a planned error; the site names fit version 5 L with margin 2", () => {
+    const r = searchQuad({ version: 5, contents: SITES, errorPolicy: "max", margin: 2 });
+    expectReads(r, SITES);
     if (!r.ok) return;
-    expect(r.cover).toEqual({ size: 16, fill: "any" });
-    const covered = coverCodewords(9, 16);
-    expect(covered.length).toBe(32);
+    expect(r.cover.area).toBe(discCover(DEFAULT_COVER_SCALE));
+    const covered = coverCodewords(5, discCover(DEFAULT_COVER_SCALE));
+    expect(covered.length).toBe(11);
     for (const f of r.frames) {
-      expect(f.ec).not.toBe("L");
+      expect(f.ec).toBe("L");
       for (const i of covered) expect(f.errorCodewords).toContain(i);
     }
   });
+  // Version 2 has 44 codewords and the disc touches 11 of them; L's block corrects 5, so L has no solution at all
+  // and is dropped before any elimination.
   test("an EC level whose blocks cannot correct the covered codewords is dropped", () => {
-    expect(coveredPerBlock(9, "L", 16)).toBe(16);
-    const r = searchQuad({ version: 9, contents: ["a", "b", "c", "d"], errorPolicy: "max", ecLevels: ["L"] });
+    expect(coveredPerBlock(2, "L", discCover(DEFAULT_COVER_SCALE))).toBe(11);
+    const r = searchQuad({ version: 2, contents: ["a", "b", "c", "d"], errorPolicy: "max", ecLevels: ["L"] });
     expect(!r.ok && r.reason).toBe("covered codewords exceed the correction capacity of every EC level");
   });
   // The model itself refuses a configuration that would put an equation on a covered cell.
   test("a covered codeword outside the planned errors is refused", () => {
-    const model = new QuadModel(9, { info: DEFAULT_INFO_COPIES, cover: { size: 16, fill: "any" }, errorCodewordBudget: 0 });
+    const model = new QuadModel(9, { info: DEFAULT_INFO_COPIES, cover: { area: discCover(DEFAULT_COVER_SCALE), fill: "any" }, errorCodewordBudget: 0 });
     expect(() => model.dataEquations(0, { ec: "M", mask: 0, errorCodewords: [], content: [] })).toThrow(/under the cover/);
   });
   // Whatever is under the cover, the error-free formulation cannot hold: the covered codewords have no equation.
   test("error-free policy has no solution", () => {
     expect(searchQuad({ version: 5, contents: ["N", "E", "S", "W"], errorPolicy: "none" }).ok).toBe(false);
   });
-  // Measured (docs/findings/2026-11-27-cover-size.md): version 5 with its default 11-module cover carries 4 bytes
-  // per corner at M; version 4 (cover 10) 1 byte.
-  test("version 5 carries 4 bytes per corner", () => {
-    const r = maxEqualLength(5, { errorPolicy: "max" });
-    expect(r.lengths[0] ?? 0).toBeGreaterThanOrEqual(4);
-    if (r.result === undefined) throw new Error("no symbol at version 5");
-    expectReads(r.result, r.lengths.map((l, k) => probeContent(k, l)));
+  // A larger fingertip hides more codewords (version 9: 9 at scale 1, 12 at 1.3, 23 at 2), and the symbol built for
+  // it reads whatever is painted on the larger disc.
+  test("a larger cover scale hides more and is still read through", () => {
+    expect([1, 1.3, 2].map((s) => coverCodewords(9, discCover(s)).length)).toEqual([9, 12, 23]);
+    const contents = ["n0", "e1", "s2", "w3"];
+    expectReads(searchQuad({ version: 9, contents, errorPolicy: "max", margin: 1, cover: { area: discCover(2), fill: "any" } }), contents);
   });
   // The margin is kept on top of the covered codewords: at most capacity - margin errors per block, whatever the
   // cover shows.
@@ -213,7 +262,7 @@ describe("finger-sized cover (nothing assumed under it)", () => {
     for (let k = 0; k < 4; k++) {
       const cap = Math.floor(blockLayout(7, r.frames[k]?.ec ?? "H").ecPerBlock / 2);
       for (const paint of coverPaints("any")) {
-        const d = decodeMatrix(frameView(r.matrix, k, r.cover.size, paint));
+        const d = decodeMatrix(frameView(r.matrix, k, r.cover.area, paint));
         expect(d.ok && Math.max(...d.errorsPerBlock)).toBeLessThanOrEqual(cap - 1);
       }
     }

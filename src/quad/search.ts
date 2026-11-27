@@ -11,7 +11,7 @@ import { blockDataOffsets, type StreamSlot, streamSlots } from "../qr/codewords.
 import type { Matrix } from "../qr/encode.ts";
 import { contentBits, optimalSegments, type Segment } from "../qr/segments.ts";
 import { blockLayout, EC_LEVELS, type EcLevel } from "../qr/tables.ts";
-import { defaultCoverSize, FRAME_COUNT, inCover, quadGeometry } from "./geometry.ts";
+import { type CoverArea, DEFAULT_COVER_SCALE, discCover, FRAME_COUNT, quadGeometry } from "./geometry.ts";
 import type { Gf2System } from "./gf2.ts";
 import { type CoverModel, DEFAULT_INFO_COPIES, type FrameConfig, frameView, type InfoCopies, type InfoEquations, type Labeled, NEAR_COPY_MISMATCHES, QuadModel, wrongInfoCopies } from "./model.ts";
 
@@ -42,7 +42,7 @@ export type SearchOptions = {
   errorOrder?: ErrorOrder;
   /** Codewords per block kept out of E under max (reader margin for printing and camera noise). */
   margin?: number;
-  /** The covered corner (default: defaultCoverSize(version), fill any). */
+  /** The covered corner (default: discCover(DEFAULT_COVER_SCALE), fill any). */
   cover?: CoverModel;
   info?: InfoCopies;
   /** Repair rounds per assignment under max (0 keeps the greedy E). */
@@ -77,20 +77,20 @@ export type SearchResult =
   | { ok: false; reason: string; assignmentsTried: number; conflicts: Map<string, number> };
 
 /** Stream codewords of the version that have at least one bit under the frame's covered corner. */
-export function coverCodewords(version: number, coverSize: number): number[] {
-  const { size, layout } = quadGeometry(version, coverSize);
+export function coverCodewords(version: number, cover: CoverArea): number[] {
+  const { covered, layout } = quadGeometry(version, cover);
   const set = new Set<number>();
   layout.bitCell.forEach((cell, b) => {
-    if (inCover(size, coverSize, Math.floor(cell / size), cell % size)) set.add(b >>> 3);
+    if (covered[cell] === 1) set.add(b >>> 3);
   });
   return [...set].sort((a, b) => a - b);
 }
 
 /** Largest number of covered codewords in one block of the EC level. */
-export function coveredPerBlock(version: number, ec: EcLevel, coverSize: number): number {
+export function coveredPerBlock(version: number, ec: EcLevel, cover: CoverArea): number {
   const slots = streamSlots(blockLayout(version, ec));
   const per = new Map<number, number>();
-  for (const i of coverCodewords(version, coverSize)) {
+  for (const i of coverCodewords(version, cover)) {
     const b = slots[i]?.block ?? -1;
     per.set(b, (per.get(b) ?? 0) + 1);
   }
@@ -178,7 +178,7 @@ export function errorCodewordsFor(
   order: ErrorOrder,
   cover: CoverModel,
 ): { codewords: number[]; mandatory: number[] } | undefined {
-  const covered = coverCodewords(version, cover.size);
+  const covered = coverCodewords(version, cover.area);
   if (policy === "none") return cover.fill === "any" && covered.length > 0 ? undefined : { codewords: [], mandatory: [] };
   const bl = blockLayout(version, ec);
   const slots = streamSlots(bl);
@@ -390,10 +390,10 @@ export function searchQuad(opts: SearchOptions): SearchResult {
   const repairRounds = opts.errorPolicy === "max" ? (opts.repairRounds ?? 8) : 0;
   const masks = opts.masks ?? [0, 1, 2, 3, 4, 5, 6, 7];
   const segments = opts.contents.map((c) => optimalSegments(c, opts.version));
-  const cover = opts.cover ?? { size: defaultCoverSize(opts.version), fill: "any" };
+  const cover = opts.cover ?? { area: discCover(DEFAULT_COVER_SCALE), fill: "any" };
   const conflicts = new Map<string, number>();
   // An EC level whose blocks cannot correct every covered codeword (any fill) has no solution at all.
-  const coverFits = (ec: EcLevel): boolean => cover.fill !== "any" || coveredPerBlock(opts.version, ec, cover.size) <= Math.floor(blockLayout(opts.version, ec).ecPerBlock / 2) - margin;
+  const coverFits = (ec: EcLevel): boolean => cover.fill !== "any" || coveredPerBlock(opts.version, ec, cover.area) <= Math.floor(blockLayout(opts.version, ec).ecPerBlock / 2) - margin;
   // Cheapest EC level first: fewest equations left on M per frame.
   const ecLevels = [...(opts.ecLevels ?? EC_LEVELS)]
     .filter((ec) => segments.every((s) => contentBits(s, opts.version, blockLayout(opts.version, ec).totalData * 8) !== undefined))
@@ -403,7 +403,7 @@ export function searchQuad(opts: SearchOptions): SearchResult {
   // Counting bound per level, before any elimination: one frame at this level and three at the cheapest leave
   // their EC equations and content bits on M's free cells. A level beyond it cannot be used by any frame; dropping
   // it also keeps its error-codeword variables out of the system (the high levels have the most).
-  const geo = quadGeometry(opts.version, cover.size);
+  const geo = quadGeometry(opts.version, cover.area);
   const freeCells = geo.fixed.reduce((n, x) => n + (x === -1 ? 1 : 0), 0);
   const contentTotal = segments.reduce((n, s) => n + (contentBits(s, opts.version, Number.MAX_SAFE_INTEGER)?.length ?? 0), 0);
   const cheapest = ecLevels[0] ?? "L";
@@ -457,7 +457,7 @@ export function searchQuad(opts: SearchOptions): SearchResult {
         for (let s = 0; s < 16; s++) {
           const rand = mulberry32((opts.seed ?? 1) + s);
           const matrix = model.materialize(attempt.sys.solve(() => (rand() < 0.5 ? 0 : 1)));
-          if (frames.some((f, k) => wrongInfoCopies(frameView(matrix, k, cover.size), f.ec, f.mask).length > 0)) continue;
+          if (frames.some((f, k) => wrongInfoCopies(frameView(matrix, k, cover.area), f.ec, f.mask).length > 0)) continue;
           return { ok: true, matrix, cover, frames, rank: attempt.sys.rank, nVars: model.nVars, assignmentsTried: tried, repairRounds: round, infoMismatches: sol.mismatches };
         }
         conflicts.set("free info copy reads as a wrong word", (conflicts.get("free info copy reads as a wrong word") ?? 0) + 1);

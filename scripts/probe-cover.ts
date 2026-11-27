@@ -8,7 +8,10 @@ import { streamSlots } from "../src/qr/codewords.ts";
 import { bitOf, formatBits } from "../src/qr/info.ts";
 import { maskBit } from "../src/qr/mask.ts";
 import { blockLayout, EC_LEVELS, MAX_VERSION } from "../src/qr/tables.ts";
-import { inCover, MIN_COVER_SIZE, quadGeometry } from "../src/quad/geometry.ts";
+import { quadGeometry, squareCover } from "../src/quad/geometry.ts";
+
+/** The finder and its separator (8 x 8), the cover of stages 1-4. */
+const FINDER_SQUARE = squareCover(8);
 
 const MODES: Record<string, string> = {
   "0000": "terminator",
@@ -24,11 +27,11 @@ const MODES: Record<string, string> = {
 
 const maxVersion = Number(process.argv[2] ?? MAX_VERSION);
 for (let version = 1; version <= maxVersion; version++) {
-  const geo = quadGeometry(version, MIN_COVER_SIZE);
+  const geo = quadGeometry(version, FINDER_SQUARE);
   const { size, layout } = geo;
   const coveredBits: number[] = [];
   layout.bitCell.forEach((cell, b) => {
-    if (inCover(size, MIN_COVER_SIZE, Math.floor(cell / size), cell % size)) coveredBits.push(b);
+    if (geo.covered[cell] === 1) coveredBits.push(b);
   });
   const perCodeword = new Map<number, number>();
   for (const b of coveredBits) perCodeword.set(b >>> 3, (perCodeword.get(b >>> 3) ?? 0) + 1);
@@ -57,7 +60,7 @@ for (let version = 1; version <= maxVersion; version++) {
       const cell = layout.bitCell[b] ?? 0;
       const r = Math.floor(cell / size);
       const c = cell % size;
-      bits += inCover(size, MIN_COVER_SIZE, r, c) ? String(maskBit(mask, r, c)) : "?";
+      bits += geo.covered[cell] === 1 ? String(maskBit(mask, r, c)) : "?";
     }
     header.push(`mask ${mask}: ${bits.slice(0, 4)} ${bits.slice(4)} (${MODES[bits.slice(0, 4)] ?? "invalid"})`);
   }

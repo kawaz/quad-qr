@@ -33,7 +33,7 @@ export function decodesWithin(r: Ok, version: number, contents: readonly string[
   return r.frames.every((f, k) => {
     const cap = Math.floor(blockLayout(version, f.ec).ecPerBlock / 2) - margin;
     return coverPaints(r.cover.fill).every((paint) => {
-      const d = decodeMatrix(frameView(r.matrix, k, r.cover.size, paint));
+      const d = decodeMatrix(frameView(r.matrix, k, r.cover.area, paint));
       return d.ok && d.text === contents[k] && Math.max(0, ...d.errorsPerBlock) <= cap;
     });
   });

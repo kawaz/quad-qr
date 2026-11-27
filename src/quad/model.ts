@@ -27,7 +27,7 @@ import { maskBit } from "../qr/mask.ts";
 import { rsEncode } from "../qr/rs.ts";
 import { blockLayout, type EcLevel } from "../qr/tables.ts";
 import { layoutFor } from "../qr/layout.ts";
-import { FRAME_COUNT, inCover, type QuadGeometry, quadGeometry } from "./geometry.ts";
+import { type CoverArea, coverCells, FRAME_COUNT, type QuadGeometry, quadGeometry } from "./geometry.ts";
 import { flipBit, Gf2System } from "./gf2.ts";
 
 export type FrameConfig = {
@@ -75,8 +75,8 @@ export const DEFAULT_INFO_COPIES: InfoCopies = { format: ["exact", "near"], vers
  */
 export const CoverFillSchema = v.picklist(["any", "white"]);
 export type CoverFill = v.InferOutput<typeof CoverFillSchema>;
-/** size: side of the covered square in modules (geometry.ts: MIN_COVER_SIZE ... maxCoverSize). */
-export type CoverModel = { size: number; fill: CoverFill };
+/** area: the hidden cells (geometry.ts: discCover for a finger, squareCover for the finder square). */
+export type CoverModel = { area: CoverArea; fill: CoverFill };
 
 export type ModelOptions = {
   info: InfoCopies;
@@ -119,7 +119,7 @@ export class QuadModel {
   readonly nVars: number;
 
   constructor(version: number, options: ModelOptions) {
-    this.geo = quadGeometry(version, options.cover.size);
+    this.geo = quadGeometry(version, options.cover.area);
     this.options = options;
     const n2 = this.geo.size * this.geo.size;
     this.cellVar = new Int32Array(n2).fill(-1);
@@ -149,8 +149,7 @@ export class QuadModel {
 
   /** True when frame cell f lies under the frame's cover. */
   covered(f: number): boolean {
-    const { size, coverSize } = this.geo;
-    return inCover(size, coverSize, Math.floor(f / size), f % size);
+    return this.geo.covered[f] === 1;
   }
 
   /** Variable read at frame cell f of frame k, or -1 when the frame reads a constant there (white cover fill). */
@@ -352,28 +351,26 @@ export function wrongInfoCopies(view: Matrix, ec: EcLevel, mask: number): string
 }
 
 /**
- * What a reader sees in frame k: M rotated, with the covered corner (coverSize modules) painted by paint (frame row
- * and column -> module; white by default).
+ * What a reader sees in frame k: M rotated, with the covered cells painted by paint (frame row and column -> module;
+ * white by default).
  */
-export function frameView(m: Matrix, k: number, coverSize: number, paint: (r: number, c: number) => number = () => 0): Matrix {
-  const geo = quadGeometry((m.size - 17) / 4, coverSize);
+export function frameView(m: Matrix, k: number, cover: CoverArea, paint: (r: number, c: number) => number = () => 0): Matrix {
+  const geo = quadGeometry((m.size - 17) / 4, cover);
   const map = geo.frameCell[k];
   if (map === undefined) throw new RangeError(`frame ${k} out of range`);
   const modules = new Uint8Array(m.size * m.size);
   for (let f = 0; f < modules.length; f++) {
     const r = Math.floor(f / m.size);
     const c = f % m.size;
-    modules[f] = inCover(m.size, coverSize, r, c) ? paint(r, c) & 1 : (m.modules[map[f] ?? 0] ?? 0);
+    modules[f] = geo.covered[f] === 1 ? paint(r, c) & 1 : (m.modules[map[f] ?? 0] ?? 0);
   }
   return { size: m.size, modules };
 }
 
-/** M with the covered corner of frame k (coverSize modules) painted white, in M's own orientation. */
-export function coverCorner(m: Matrix, k: number, coverSize: number): Matrix {
-  const geo = quadGeometry((m.size - 17) / 4, coverSize);
-  const map = geo.frameCell[k];
-  if (map === undefined) throw new RangeError(`frame ${k} out of range`);
+/** M with the covered cells of frame k painted white, in M's own orientation. */
+export function coverCorner(m: Matrix, k: number, cover: CoverArea): Matrix {
+  const geo = quadGeometry((m.size - 17) / 4, cover);
   const modules = m.modules.slice();
-  for (let r = m.size - coverSize; r < m.size; r++) for (let c = m.size - coverSize; c < m.size; c++) modules[map[r * m.size + c] ?? 0] = 0;
+  for (const cell of coverCells(geo, k)) modules[cell] = 0;
   return { size: m.size, modules };
 }

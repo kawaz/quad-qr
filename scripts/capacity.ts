@@ -5,11 +5,11 @@
 //   configs: cover max shared tail-0 pressure-0 tail-8 margin-1 margin-2 margin-3 format-near version-near unequal
 
 import { type CapacityOptions, type CapacityResult, maxEqualLength, maxTotalLength } from "../src/quad/capacity.ts";
-import { MIN_COVER_SIZE } from "../src/quad/geometry.ts";
+import { squareCover } from "../src/quad/geometry.ts";
 import type { CoverModel } from "../src/quad/model.ts";
 
-/** These measurements cover the finder square only and read it as white (docs/findings/2026-11-27-cover-size.md has the finger-sized cover). */
-const cover: CoverModel = { size: MIN_COVER_SIZE, fill: "white" };
+/** These measurements cover the finder square only and read it as white (docs/findings/2026-11-27-cover-disc.md has the fingertip cover). */
+const cover: CoverModel = { area: squareCover(8), fill: "white" };
 
 const version = Number(process.argv[2]);
 const BASE: Record<string, CapacityOptions> = {
