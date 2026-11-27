@@ -40,7 +40,7 @@ describe("GF(2) elimination", () => {
 
 describe("geometry", () => {
   // Frame k is M rotated clockwise k times; the covered corner is the frame's bottom-right. The corner order is
-  // part of the CLI contract (--bottom-right ... maps to frame 0 ... 3).
+  // part of the public contract (contents are assigned to CORNERS in this order, frame 0 ... 3).
   test("covered corner of each frame", () => {
     const n = 21;
     const corners = [0, 1, 2, 3].map((k) => frameToM(n, k, n - 1, n - 1));

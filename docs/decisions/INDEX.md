@@ -18,3 +18,5 @@ Status は各 DR ファイルの `Status:` 行が正本。
 | [DR-0002](DR-0002-second-format-copy-near.md) | ✅ 実装済 | format (version) 情報の 2 つ目の copy は 3 bit まで違ってよい |
 | [DR-0003](DR-0003-version-copy-0-free.md) | ✅ 実装済 | version 情報は copy 0 を自由、copy 1 を 3 bit まで違ってよいにする |
 | [DR-0004](DR-0004-error-codewords-by-repair.md) | ✅ 実装済 | 誤りを置く codeword は、矛盾した行から直す (repair) |
+| [DR-0005](DR-0005-layers-and-library-interface.md) | ✅ 実装済 | コア・ライブラリ・CLI の 3 層に分け、ライブラリの公開 IF は行列・text・svg までにする |
+| [DR-0006](DR-0006-cli-contents-and-output.md) | ✅ 実装済 | CLI は内容を位置引数で受けて隅へ循環割り当てし、出力は形式と出力先を別に選ぶ |
