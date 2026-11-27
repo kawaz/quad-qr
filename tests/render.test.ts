@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { PNG } from "pngjs";
 import { encodePng, paintCover, rasterize } from "../src/cli/png.ts";
+import { discCover } from "../src/quad/geometry.ts";
 import type { Matrix } from "../src/qr/encode.ts";
 import { encode } from "../src/qr/encode.ts";
 import { autoSegment } from "../src/qr/segments.ts";
@@ -96,36 +97,63 @@ describe("png (CLI)", () => {
 });
 
 describe("painted covers (CLI, for verify)", () => {
-  const opts = { scale: 2, quietZone: 3 };
-  /** Whether module (r, c) of the bordered picture is painted red (decoded independently). */
-  function redModules(corner: number, size: number, shape: "square" | "circle"): boolean[][] {
-    const img = paintCover(rasterize(sample, opts), sample.size, opts, { corner, size, style: "red", shape, seed: 1 });
+  // Version 1 (21 modules) with a 4-module quiet zone, 4 pixels per module: the disc of scale 1.3 (radius 6.4) stays
+  // inside the picture at every corner.
+  const opts = { scale: 4, quietZone: 4 };
+  const side = sample.size + 2 * opts.quietZone;
+  /** Per module of the bordered picture: how many of its pixels are painted red (decoded independently). */
+  function redPixels(p: { corner: number; scale: number; shift?: readonly [number, number] }): number[][] {
+    const img = paintCover(rasterize(sample, opts), sample.size, opts, { ...p, style: "red", seed: 1 });
     const png = PNG.sync.read(Buffer.from(encodePng(img)));
-    const side = sample.size + 2 * opts.quietZone;
-    return Array.from({ length: side }, (_, r) => Array.from({ length: side }, (_, c) => (png.data[((r * opts.scale) * png.width + c * opts.scale) * 4] ?? 0) === 200));
+    const counts = Array.from({ length: side }, () => new Array<number>(side).fill(0));
+    for (let y = 0; y < png.height; y++) {
+      for (let x = 0; x < png.width; x++) {
+        const i = (y * png.width + x) * 4;
+        if (png.data[i] === 200 && png.data[i + 1] === 30) {
+          const row = counts[Math.floor(y / opts.scale)];
+          if (row !== undefined) row[Math.floor(x / opts.scale)] = (row[Math.floor(x / opts.scale)] ?? 0) + 1;
+        }
+      }
+    }
+    return counts;
   }
-  // The square is N modules from the symbol's corner inwards and the whole quiet zone beyond it (a finger does not
-  // stop at the symbol's edge); nothing else changes.
-  test.each([0, 1, 2, 3])("the square of corner %i covers N modules and the quiet zone beyond", (corner) => {
-    const n = 9;
+  /** Module (r, c) of the bordered picture as [rows up, columns left] from corner k's corner module (may be < 0). */
+  function offsetOf(k: number, r: number, c: number): [number, number] {
     const q = opts.quietZone;
     const last = q + sample.size - 1;
-    const red = redModules(corner, n, "square");
-    const right = corner === 0 || corner === 1;
-    const bottom = corner === 0 || corner === 3;
+    const bottom = k === 0 || k === 3;
+    const right = k === 0 || k === 1;
+    return [bottom ? last - r : r - q, right ? last - c : c - q];
+  }
+  // The paint is the disc the model hides: every symbol module with a painted pixel is in discCover (the model hides
+  // every module the disc touches), so a symbol built for the disc stands its painting. The disc also reaches into
+  // the quiet zone beyond the corner, as a finger does.
+  test.each([0, 1, 2, 3])("the disc of corner %i paints only modules the cover hides", (corner) => {
+    const hidden = new Set(discCover(1.3).offsets.map(([r, c]) => `${r},${c}`));
+    const red = redPixels({ corner, scale: 1.3 });
+    let inQuietZone = 0;
     red.forEach((row, r) =>
-      row.forEach((painted, c) => {
-        const inRows = bottom ? r > last - n : r < q + n;
-        const inCols = right ? c > last - n : c < q + n;
-        expect([r, c, painted]).toEqual([r, c, inRows && inCols]);
+      row.forEach((n, c) => {
+        if (n === 0) return;
+        const [dr, dc] = offsetOf(corner, r, c);
+        if (dr < 0 || dc < 0) inQuietZone++;
+        else expect([dr, dc, hidden.has(`${dr},${dc}`)]).toEqual([dr, dc, true]);
       }),
     );
+    expect(inQuietZone).toBeGreaterThan(0);
   });
-  // The quarter disc is inside the square, so a symbol generated for the square also stands the disc.
-  test("the circle paints a subset of the square", () => {
-    const square = redModules(0, 9, "square");
-    const circle = redModules(0, 9, "circle");
-    expect(circle.flat().filter((x) => x).length).toBeGreaterThan(0);
-    circle.forEach((row, r) => row.forEach((painted, c) => expect(!painted || square[r]?.[c] === true).toBe(true)));
+  // The finder is painted entirely at scale 1.3, pixel by pixel.
+  test("the finder is painted whole", () => {
+    const red = redPixels({ corner: 2, scale: 1.3 });
+    for (let r = 0; r < 7; r++) for (let c = 0; c < 7; c++) expect(red[opts.quietZone + r]?.[opts.quietZone + c]).toBe(opts.scale * opts.scale);
+  });
+  // A shift moves the disc's centre by whole modules ([down, right]) and changes nothing else.
+  test("shift moves the disc", () => {
+    const still = redPixels({ corner: 0, scale: 1.3 });
+    const moved = redPixels({ corner: 0, scale: 1.3, shift: [-2, 1] });
+    for (let r = 0; r < side; r++) for (let c = 0; c < side; c++) {
+      const from = still[r + 2]?.[c - 1];
+      if (from !== undefined) expect([r, c, moved[r]?.[c]]).toEqual([r, c, from]);
+    }
   });
 });

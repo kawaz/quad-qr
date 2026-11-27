@@ -2,6 +2,7 @@
 
 import { deflateSync } from "node:zlib";
 import type { Matrix } from "../qr/encode.ts";
+import { discRadius } from "../quad/geometry.ts";
 
 export type RenderOptions = { scale: number; quietZone: number };
 export const DEFAULT_RENDER: RenderOptions = { scale: 8, quietZone: 4 };
@@ -24,16 +25,17 @@ export function rasterize(m: Matrix, opts: RenderOptions = DEFAULT_RENDER): Rast
 }
 
 /**
- * How a finger is imitated over a corner. style: what the reader sees there (white paper, skin with a shadowed
- * rim, a dark or a red object, random gray noise). shape: the cover square, or the quarter disc of the same radius
- * around the corner (inside the square). Both extend over the quiet zone beyond the corner.
+ * How a fingertip is imitated over a corner: a disc on the corner's finder (the cover of src/quad/geometry.ts,
+ * diameter scale x the finder's diagonal), painted as white paper, skin with a shadowed rim, a dark or a red object,
+ * or random gray noise. The disc reaches into the quiet zone beyond the corner, as a finger does.
  */
 export const COVER_STYLES = ["white", "skin", "black", "red", "noise"] as const;
 export type CoverStyle = (typeof COVER_STYLES)[number];
-export const COVER_SHAPES = ["square", "circle"] as const;
-export type CoverShape = (typeof COVER_SHAPES)[number];
-/** corner: 0 bottom-right, 1 top-right, 2 top-left, 3 bottom-left (the order of the covered corners). */
-export type CoverPaint = { corner: number; size: number; style: CoverStyle; shape: CoverShape; seed: number };
+/**
+ * corner: 0 bottom-right, 1 top-right, 2 top-left, 3 bottom-left (the order of the covered corners).
+ * shift: [down, right] in modules, the disc's centre moved away from the finder's centre (a finger off its aim).
+ */
+export type CoverPaint = { corner: number; scale: number; style: CoverStyle; seed: number; shift?: readonly [number, number] };
 
 function rgb(img: Raster): Raster {
   if (img.channels === 3) return img;
@@ -46,14 +48,13 @@ function rgb(img: Raster): Raster {
 export function paintCover(img: Raster, size: number, opts: RenderOptions, p: CoverPaint): Raster {
   const out = rgb(img);
   const s = opts.scale;
-  const near = (opts.quietZone * s);
-  const far = (opts.quietZone + size) * s;
-  // Corner point of the symbol and the direction into it.
+  // Centre of the corner's finder (3.5 modules from the symbol's edges), in pixels, then the shift.
   const right = p.corner === 0 || p.corner === 1;
   const bottom = p.corner === 0 || p.corner === 3;
-  const cx = right ? far : near;
-  const cy = bottom ? far : near;
-  const radius = p.size * s;
+  const [down, across] = p.shift ?? [0, 0];
+  const cx = (opts.quietZone + (right ? size - 3.5 : 3.5) + across) * s;
+  const cy = (opts.quietZone + (bottom ? size - 3.5 : 3.5) + down) * s;
+  const radius = discRadius(p.scale) * s;
   let state = p.seed >>> 0 || 1;
   const rand = (): number => {
     state ^= state << 13;
@@ -63,15 +64,15 @@ export function paintCover(img: Raster, size: number, opts: RenderOptions, p: Co
   };
   const block = Math.max(1, Math.floor(s / 2));
   const noise = new Map<number, number>();
-  for (let y = 0; y < out.height; y++) {
-    for (let x = 0; x < out.width; x++) {
-      // Distance into the symbol from the corner along each axis (negative: beyond the corner, in the quiet zone).
-      const dx = right ? cx - x - 0.5 : x + 0.5 - cx;
-      const dy = bottom ? cy - y - 0.5 : y + 0.5 - cy;
-      const inside = p.shape === "square" ? dx < radius && dy < radius : Math.hypot(dx, dy) < radius;
-      if (!inside) continue;
-      const edge = p.shape === "square" ? radius - Math.max(dx, dy) : radius - Math.hypot(dx, dy);
-      const color = colorAt(p.style, edge / s, () => {
+  const y0 = Math.max(0, Math.floor(cy - radius));
+  const y1 = Math.min(out.height, Math.ceil(cy + radius));
+  const x0 = Math.max(0, Math.floor(cx - radius));
+  const x1 = Math.min(out.width, Math.ceil(cx + radius));
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+      if (d >= radius) continue;
+      const color = colorAt(p.style, (radius - d) / s, () => {
         const key = Math.floor(y / block) * out.width + Math.floor(x / block);
         const g = noise.get(key) ?? Math.floor(rand() * 256);
         noise.set(key, g);

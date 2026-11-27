@@ -4,7 +4,7 @@
 import { VERSION_RANGE } from "../api/common.ts";
 import { EC_LEVELS } from "../qr/tables.ts";
 import { FORMATS } from "./output.ts";
-import { COVER_SHAPES, COVER_STYLES } from "./png.ts";
+import { COVER_STYLES } from "./png.ts";
 
 /**
  * choices: values offered by the completion and listed in the help. list: a comma separated list of them.
@@ -33,13 +33,12 @@ const SEARCH_SECTION: Section = {
     { name: "format-copies", value: "MODES", help: "format copy 0,copy 1: exact | near (3 bits off) | free (default exact,near)" },
     { name: "version-copies", value: "MODES", help: "version copy 0,copy 1, version 7 and up (default free,near)" },
     { name: "repair-rounds", value: "N", help: "rounds that move contradicting codewords into the planned errors (default 8)" },
-    { name: "cover-fill", value: "FILL", help: "what a reader sees under the cover: any assumes nothing, white lets covered bits that agree with white cost nothing (default any)", choices: ["any", "white"] },
   ],
 };
 
 const MARGIN: OptSpec = { name: "margin", value: "N", help: "codewords per block of correction capacity kept free for printing and camera noise (default 0)" };
 const MIN_MARGIN: OptSpec = { name: "margin", value: "N", help: "keep at least N codewords per block of correction capacity free for camera noise; the symbol keeps as many as fit (default: aim for 2, else the most that fits)" };
-const COVER_SIZE: OptSpec = { name: "cover-size", value: "N", help: "side in modules of the square a finger hides at a corner, 8 or more (default: 30% of the symbol side)" };
+const COVER_SCALE: OptSpec = { name: "cover-scale", value: "R", help: "size of the fingertip covering a corner: a disc on the corner's finder, R times the finder's diagonal across, 1 or more (default 1.3: 12.9 modules at every version). Nothing is assumed about what it shows" };
 const EC: OptSpec = { name: "ec", value: "LEVELS", list: true, choices: EC_LEVELS, help: "EC levels the frames may use, comma separated (default L,M,Q,H; the cheapest that works is taken)" };
 
 export const COMMANDS: Command[] = [
@@ -58,13 +57,12 @@ export const COMMANDS: Command[] = [
         options: [
           { name: "version", value: "N", help: `symbol version ${VERSION_RANGE} (default: the smallest that keeps the margin)` },
           MIN_MARGIN,
-          COVER_SIZE,
+          COVER_SCALE,
           EC,
           ...RENDER_OPTS,
           { name: "out", value: "DIR", zsh: "_files -/", help: "write files into DIR instead of standard output: quad.<ext>, cover-<corner>.<ext> with --covers, and manifest.json for verify" },
           { name: "covers", help: "also output the symbol with each corner covered (json: in the document)" },
-          { name: "cover-style", value: "STYLES", list: true, choices: COVER_STYLES, help: "png with --covers: how the covers are painted, comma separated; files become cover-<corner>-<style>-<shape>.png (default white)" },
-          { name: "cover-shape", value: "SHAPES", list: true, choices: COVER_SHAPES, help: "png with --covers: square, or circle (a quarter disc inside it), comma separated (default square)" },
+          { name: "cover-style", value: "STYLES", list: true, choices: COVER_STYLES, help: "png with --covers: how the cover discs are painted, comma separated; files become cover-<corner>-<style>.png (default white)" },
           { name: "seed", value: "N", help: "seed for the modules no frame constrains (default 1)" },
         ],
       },
@@ -81,7 +79,7 @@ export const COMMANDS: Command[] = [
         options: [
           { name: "version", value: "N", help: `symbol version ${VERSION_RANGE}` },
           MARGIN,
-          COVER_SIZE,
+          COVER_SCALE,
           EC,
           { name: "unequal", help: "also lengthen single corners beyond the equal maximum (largest total; slower)" },
         ],
@@ -99,7 +97,7 @@ export const COMMANDS: Command[] = [
         title: "Options",
         options: [
           { name: "ec", value: "LEVEL", choices: EC_LEVELS, help: "error correction level (default M)" },
-          { name: "version", value: "N", help: "version 1-20 (default: the smallest that fits)" },
+          { name: "version", value: "N", help: "version 1-10 (default: the smallest that fits)" },
           { name: "mask", value: "N", help: "mask 0-7 (default: lowest penalty)" },
           ...RENDER_OPTS,
           { name: "out", value: "DIR", zsh: "_files -/", help: "write files into DIR instead of standard output: qr.<ext> and manifest.json for verify" },
