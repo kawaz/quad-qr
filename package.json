@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "bin": {
-    "quad-qr": "src/cli.ts"
+    "quad-qr": "src/cli/main.ts"
   },
   "scripts": {},
   "dependencies": {

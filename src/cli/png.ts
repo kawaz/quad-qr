@@ -1,7 +1,7 @@
 // Matrix -> grayscale PNG (8-bit, one byte per pixel), with a quiet zone and integer scaling.
 
 import { deflateSync } from "node:zlib";
-import type { Matrix } from "./qr/encode.ts";
+import type { Matrix } from "../qr/encode.ts";
 
 export type RenderOptions = { scale: number; quietZone: number };
 export const DEFAULT_RENDER: RenderOptions = { scale: 8, quietZone: 4 };

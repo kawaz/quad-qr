@@ -24,8 +24,8 @@ check:
 
 # generate the version 5 example (four one-letter contents) into DIR and read it with every reader
 example dir="tmp.local/example":
-    bun src/cli.ts generate --version 5 --bottom-right N --top-right E --top-left S --bottom-left W --out {{dir}}
-    bun src/cli.ts verify {{dir}}
+    bun src/cli/main.ts generate --version 5 --bottom-right N --top-right E --top-left S --bottom-left W --out {{dir}}
+    bun src/cli/main.ts verify {{dir}}
 
 # measure the cover / header / format facts for versions 1-10
 probe-cover:

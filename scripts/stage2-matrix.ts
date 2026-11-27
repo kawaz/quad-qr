@@ -4,13 +4,13 @@
 // Usage: bun scripts/stage2-matrix.ts OUT_DIR [minVersion] [maxVersion]
 
 import { join } from "node:path";
-import { encodePng, rasterize } from "../src/image.ts";
+import { encodePng, rasterize } from "../src/cli/png.ts";
 import { encode } from "../src/qr/encode.ts";
 import { autoSegment } from "../src/qr/segments.ts";
 import { COVERED_CORNER_NAMES } from "../src/quad/geometry.ts";
 import { coverCorner } from "../src/quad/model.ts";
 import { type SearchResult, searchQuad } from "../src/quad/search.ts";
-import { type Expectation, verdictTable, verify } from "../src/verify/readers.ts";
+import { type Expectation, verdictTable, verify } from "../src/cli/readers.ts";
 
 const out = process.argv[2];
 if (out === undefined) throw new Error("usage: bun scripts/stage2-matrix.ts OUT_DIR [minVersion] [maxVersion]");

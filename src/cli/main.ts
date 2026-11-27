@@ -5,14 +5,14 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import * as v from "valibot";
-import { encodePng, rasterize } from "./image.ts";
-import { encode } from "./qr/encode.ts";
-import { autoSegment } from "./qr/segments.ts";
-import { EcLevelSchema, MaskSchema, VersionSchema } from "./qr/tables.ts";
-import { COVERED_CORNER_NAMES } from "./quad/geometry.ts";
-import { type CapacityOptions, type CapacityResult, maxEqualLength, maxTotalLength } from "./quad/capacity.ts";
-import { generateQuad, ManifestSchema } from "./quad/generate.ts";
-import { CopyPairSchema } from "./quad/model.ts";
+import { encodePng, rasterize } from "./png.ts";
+import { encode } from "../qr/encode.ts";
+import { autoSegment } from "../qr/segments.ts";
+import { EcLevelSchema, MaskSchema, VersionSchema } from "../qr/tables.ts";
+import { COVERED_CORNER_NAMES } from "../quad/geometry.ts";
+import { type CapacityOptions, type CapacityResult, maxEqualLength, maxTotalLength } from "../quad/capacity.ts";
+import { generateQuad, ManifestSchema } from "./output.ts";
+import { CopyPairSchema } from "../quad/model.ts";
 
 /** choices: values offered by the completion (and listed in the help text). */
 type OptSpec = { name: string; value?: string; help: string; choices?: readonly string[] };
@@ -256,7 +256,7 @@ async function runVerify(args: ParsedArgs): Promise<void> {
   }
   const m = v.safeParse(ManifestSchema, raw);
   if (!m.success) fail(`${join(dir, "manifest.json")} has an unexpected shape: ${v.summarize(m.issues)}`);
-  const { verify, verdictTable } = await import("./verify/readers.ts");
+  const { verify, verdictTable } = await import("./readers.ts");
   const verdicts = await verify(m.output.images.filter((i) => i.expected !== undefined).map((i) => ({ file: join(dir, i.file), label: i.label, expected: i.expected ?? "" })));
   console.log(verdictTable(verdicts));
 }

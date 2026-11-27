@@ -6,13 +6,13 @@
 
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { encodePng, rasterize } from "../src/image.ts";
+import { encodePng, rasterize } from "../src/cli/png.ts";
 import { decodeMatrix } from "../src/qr/decode.ts";
 import { blockLayout } from "../src/qr/tables.ts";
 import { maxEqualLength, probeContent } from "../src/quad/capacity.ts";
 import { COVERED_CORNER_NAMES, FRAME_COUNT } from "../src/quad/geometry.ts";
 import { coverCorner, frameView } from "../src/quad/model.ts";
-import { type Expectation, READER_NAMES, type Verdict, verdictTable, verify } from "../src/verify/readers.ts";
+import { type Expectation, READER_NAMES, type Verdict, verdictTable, verify } from "../src/cli/readers.ts";
 
 const usage = "usage: bun scripts/stage4-readers.ts OUT_DIR [minVersion] [maxVersion] [margins]";
 const out = process.argv[2];

@@ -4,10 +4,10 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import * as v from "valibot";
-import { DEFAULT_RENDER, encodePng, type RenderOptions, rasterize } from "../image.ts";
-import { COVERED_CORNER_NAMES, FRAME_COUNT } from "./geometry.ts";
-import { coverCorner } from "./model.ts";
-import { type SearchOptions, type SearchResult, searchQuad } from "./search.ts";
+import { DEFAULT_RENDER, encodePng, type RenderOptions, rasterize } from "./png.ts";
+import { COVERED_CORNER_NAMES, FRAME_COUNT } from "../quad/geometry.ts";
+import { coverCorner } from "../quad/model.ts";
+import { type SearchOptions, type SearchResult, searchQuad } from "../quad/search.ts";
 
 export const ManifestSchema = v.object({
   version: v.number(),
