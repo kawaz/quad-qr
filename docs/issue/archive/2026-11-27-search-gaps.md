@@ -1,9 +1,10 @@
 ---
 title: 探索の取りこぼし (version 7 が解けない、version 2-3 が near で解けない)
 status: resolved
-close_reason: version 7 は version copy 0 と format copy 0 の衝突 (DR-0003)、version 2-3 は cover 隣の内容 codeword が向かいの frame の format copy 0 に乗ること (DR-0004 の repair で E に入る)。docs/findings/2026-11-27-stage3-4-capacity.md
 category: bug
 created: 2026-11-27
+close_reason: implemented
+close_ref: docs/findings/2026-11-27-stage3-4-capacity.md
 ---
 
 # 探索の取りこぼし (version 7 が解けない、version 2-3 が near で解けない)
