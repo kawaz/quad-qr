@@ -1,6 +1,6 @@
 # DR-0003: version 情報は copy 0 を自由、copy 1 を 3 bit まで違ってよいにする
 
-- Status: Active
+- Status: Superseded by DR-0009
 - Date: 2026-11-27
 
 ## Context

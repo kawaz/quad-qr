@@ -1,6 +1,6 @@
 # DR-0002: format (version) 情報の 2 つ目の copy は 3 bit まで違ってよい
 
-- Status: Active
+- Status: Superseded by DR-0009
 - Date: 2026-11-27
 
 ## Context

@@ -1,6 +1,6 @@
 # DR-0001: 隠す範囲は隅の finder の中心を中心とする円 (直径は finder の対角線の R 倍) とし、そこに触れる codeword はすべて誤り訂正に任せる
 
-- Status: Active
+- Status: Superseded by DR-0009
 - Date: 2026-11-27
 
 ## Context

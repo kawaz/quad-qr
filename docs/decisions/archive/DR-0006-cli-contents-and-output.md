@@ -1,6 +1,6 @@
 # DR-0006: CLI は内容を位置引数で受けて隅へ循環割り当てし、出力は形式と出力先を別に選ぶ
 
-- Status: Active
+- Status: Superseded by DR-0010
 - Date: 2026-11-27
 
 ## Context

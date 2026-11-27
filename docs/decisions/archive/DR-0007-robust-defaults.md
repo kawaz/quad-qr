@@ -1,6 +1,6 @@
 # DR-0007: 既定は読み取りの余裕を優先する (margin 2 を保てる最小の version、そこで入る最大の margin、最小 bit の segment)
 
-- Status: Active
+- Status: Superseded by DR-0009
 - Date: 2026-11-27
 
 ## Context

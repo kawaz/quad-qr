@@ -1,6 +1,6 @@
 # DR-0008: version は 10 まで扱う
 
-- Status: Active
+- Status: Superseded by DR-0009
 - Date: 2026-11-27
 
 ## Context

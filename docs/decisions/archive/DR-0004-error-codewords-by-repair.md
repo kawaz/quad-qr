@@ -1,6 +1,6 @@
 # DR-0004: 誤りを置く codeword は、矛盾した行から直す (repair)
 
-- Status: Active
+- Status: Superseded by DR-0009
 - Date: 2026-11-27
 
 ## Context

@@ -1,6 +1,6 @@
 # DR-0005: コア・ライブラリ・CLI の 3 層に分け、ライブラリの公開 IF は行列・text・svg までにする
 
-- Status: Active
+- Status: Superseded by DR-0010
 - Date: 2026-11-27
 
 ## Context
