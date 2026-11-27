@@ -1,61 +1,169 @@
-// Search over per-frame (EC level, mask) for a quad symbol whose four frames read as the requested contents.
+// Search for a quad symbol whose four frames read as the requested contents.
 //
-// The frames only interact through M, so the search is a depth-first walk frame 0 -> 3 on one incremental GF(2)
-// system: a branch is cut as soon as the frame just added makes the system inconsistent.
+// 1. (EC level, mask) per frame: the format / version rows depend on nothing else, so a depth-first walk over the
+//    four frames with those rows alone lists the assignments whose information words fit together.
+// 2. For each assignment, the error codewords E of every frame are chosen greedily (see errorCodewordsFor) and the
+//    content and EC rows of all frames are added on top. Rows that contradict the system are recorded against the
+//    codeword they belong to; the repair step moves those codewords into E (exchanging them for unrequested members
+//    of the same block when the block is full) and solves again.
 
-import { blockDataOffsets, streamSlots } from "../qr/codewords.ts";
+import { blockDataOffsets, type StreamSlot, streamSlots } from "../qr/codewords.ts";
 import type { Matrix } from "../qr/encode.ts";
 import { autoSegment, contentBits, type Segment } from "../qr/segments.ts";
 import { blockLayout, EC_LEVELS, type EcLevel } from "../qr/tables.ts";
 import { FRAME_COUNT, inCover, quadGeometry } from "./geometry.ts";
 import type { Gf2System } from "./gf2.ts";
-import { type FrameConfig, type FrameEquations, NEAR_COPY_MISMATCHES, QuadModel, type SecondCopy } from "./model.ts";
+import { DEFAULT_INFO_COPIES, type FrameConfig, frameView, type InfoCopies, type InfoEquations, type Labeled, NEAR_COPY_MISMATCHES, QuadModel, wrongInfoCopies } from "./model.ts";
 
 /**
  * Which codewords a frame lets Reed-Solomon correct instead of satisfying them exactly.
  * - none: every codeword must read exactly (the error-free formulation)
- * - forced-content: the forced codewords (see forcedCodewords) that carry content bits
- * - forced: every forced codeword, as far as the block capacity allows
- * - max: forced codewords first, then EC codewords from the end of each block, up to capacity - margin
+ * - cover: the codewords with bits under the covered corner (those carrying content first), as far as the block
+ *   capacity allows; every other codeword reads exactly
+ * - max: up to the block capacity minus the margin, chosen by ErrorOrder, then improved by the repair step
  */
-export type ErrorPolicy = "none" | "forced-content" | "forced" | "max";
+export type ErrorPolicy = "none" | "cover" | "max";
+
+/**
+ * How max fills E after the mandatory codewords (content codewords with a contested bit, see codewordPressure).
+ * - tail: codewords with constant bits, then EC codewords from the end of each block
+ * - pressure: codewords by the number of bits other frames also constrain, then EC codewords from the end
+ */
+export type ErrorOrder = "tail" | "pressure";
 
 export type SearchOptions = {
   version: number;
   contents: readonly string[];
   ecLevels?: readonly EcLevel[];
   masks?: readonly number[];
+  /** All four frames use one EC level (their masks may still differ). */
+  sharedEc?: boolean;
   errorPolicy: ErrorPolicy;
-  /** Codewords per block kept unused by the policy (reader margin for real-world noise). */
+  errorOrder?: ErrorOrder;
+  /** Codewords per block kept out of E under max (reader margin for printing and camera noise). */
   margin?: number;
-  secondCopy: SecondCopy;
+  info?: InfoCopies;
+  /** Repair rounds per assignment under max (0 keeps the greedy E). */
+  repairRounds?: number;
+  /** Assignments (EC level and mask of the four frames) tried, cheapest first. */
+  maxAssignments?: number;
   /** Seed for the free variables of the solution. */
   seed?: number;
+  /** Called after every solve attempt (for measurements). */
+  onAttempt?: (attempt: AttemptTrace) => void;
 };
 
+/** contradictingCodewords[k]: stream codeword of frame k -> contradicting rows charged to it. */
+export type AttemptTrace = { assignment: Assignment; round: number; contradictions: number; labels: Map<string, number>; errorCodewords: number[][]; contradictingCodewords: Array<Map<number, number>> };
+
 export type FrameChoice = FrameConfig & { segments: Segment[] };
+export type Assignment = ReadonlyArray<{ ec: EcLevel; mask: number }>;
 
 export type SearchResult =
-  | { ok: true; matrix: Matrix; frames: FrameChoice[]; rank: number; nVars: number; visited: number; /** dropped soft rows per frame */ secondCopyMismatches: number[] }
-  | { ok: false; reason: string; visited: number; deepest: number; conflicts: Map<string, number> };
+  | {
+      ok: true;
+      matrix: Matrix;
+      frames: FrameChoice[];
+      rank: number;
+      nVars: number;
+      assignmentsTried: number;
+      repairRounds: number;
+      /** Dropped rows of each near copy, per frame (all copies of the frame summed). */
+      infoMismatches: number[];
+    }
+  | { ok: false; reason: string; assignmentsTried: number; conflicts: Map<string, number> };
 
-/**
- * Stream indices of codewords with at least one bit the frame reads as a constant: under the cover, or on a cell
- * M fixes for another frame (its timing segments). The fixed set of M is rotation invariant, so this is the same
- * for every frame.
- */
-export function forcedCodewords(version: number): number[] {
-  const { size, layout, fixed, frameCell } = quadGeometry(version);
-  const map = frameCell[0];
+/** Codewords of the version / EC level that have at least one bit under the frame's covered corner. */
+export function coverCodewords(version: number): number[] {
+  const { size, layout } = quadGeometry(version);
   const set = new Set<number>();
   layout.bitCell.forEach((cell, b) => {
-    if (inCover(size, Math.floor(cell / size), cell % size) || (fixed[map?.[cell] ?? 0] ?? -1) !== -1) set.add(b >>> 3);
+    if (inCover(size, Math.floor(cell / size), cell % size)) set.add(b >>> 3);
   });
   return [...set].sort((a, b) => a - b);
 }
 
-export function errorCodewordsFor(version: number, ec: EcLevel, contentLength: number, policy: ErrorPolicy, margin: number): number[] | undefined {
-  if (policy === "none") return [];
+/**
+ * Per stream codeword of frame k: bits read as constants, content bits that disagree with those constants
+ * (QuadModel.constantMismatches), and bits on cells other frames constrain.
+ */
+export type CodewordPressure = { constant: number[]; mismatched: number[]; contested: number[] };
+
+/**
+ * constant: bits the frame reads as a constant (covered corner, or a cell M fixes for another frame's timing).
+ * contested: bits on a cell that another frame constrains on its own: a cell of one of its (exact or near) info
+ * copies, or a cell that carries one of its first contentBitsOf[j] message bits.
+ */
+export function codewordPressure(model: QuadModel, k: number, ecOf: readonly EcLevel[], mask: number, contents: ReadonlyArray<readonly number[]>): CodewordPressure {
+  const contentBitsOf = contents.map((c) => c.length);
+  const { size, layout, fixed, frameCell } = model.geo;
+  const n2 = size * size;
+  const claimed = new Uint8Array(n2);
+  const copies: Array<[readonly [string, string], [number[], number[]]]> = [[model.options.info.format, layout.formatCells]];
+  if (model.version >= 7) copies.push([model.options.info.version, layout.versionCells]);
+  for (let j = 0; j < FRAME_COUNT; j++) {
+    if (j === k) continue;
+    const map = frameCell[j];
+    if (map === undefined) continue;
+    for (const [modes, cells] of copies) {
+      modes.forEach((mode, c) => {
+        if (mode !== "free") for (const f of cells[c] ?? []) claimed[map[f] ?? 0] = 1;
+      });
+    }
+    const ecj = ecOf[j];
+    const stream = ecj === undefined ? [] : messageToStream(blockLayout(model.version, ecj));
+    const len = Math.min(contentBitsOf[j] ?? 0, stream.length * 8);
+    for (let q = 0; q < len; q++) {
+      const i = stream[q >>> 3] ?? 0;
+      claimed[map[layout.bitCell[i * 8 + (q & 7)] ?? 0] ?? 0] = 1;
+    }
+  }
+  const ec = ecOf[k];
+  if (ec === undefined) throw new RangeError(`frame ${k} has no EC level`);
+  const total = blockLayout(model.version, ec).totalCodewords;
+  const constant = new Array<number>(total).fill(0);
+  const contested = new Array<number>(total).fill(0);
+  const map = frameCell[k];
+  layout.bitCell.forEach((f, b) => {
+    const i = b >>> 3;
+    if (i >= total) return;
+    const m = map?.[f] ?? 0;
+    if (inCover(size, Math.floor(f / size), f % size) || (fixed[m] ?? -1) !== -1) constant[i] = (constant[i] ?? 0) + 1;
+    else if (claimed[m] === 1) contested[i] = (contested[i] ?? 0) + 1;
+  });
+  return { constant, mismatched: model.constantMismatches(k, ec, mask, contents[k] ?? []), contested };
+}
+
+/** Stream index of each message codeword (data codewords in block order). */
+function messageToStream(bl: ReturnType<typeof blockLayout>): number[] {
+  const offsets = blockDataOffsets(bl);
+  const out = new Array<number>(bl.totalData).fill(0);
+  streamSlots(bl).forEach((s, i) => {
+    if (s.kind === "data") out[(offsets[s.block] ?? 0) + s.indexInBlock] = i;
+  });
+  return out;
+}
+
+function carriesContent(slot: StreamSlot | undefined, offsets: readonly number[], contentLength: number): boolean {
+  if (slot === undefined || slot.kind !== "data") return false;
+  return ((offsets[slot.block] ?? 0) + slot.indexInBlock) * 8 < contentLength;
+}
+
+/**
+ * E of one frame before repair, and its mandatory part (content codewords whose bits disagree with constants the
+ * frame reads: the repair step never gives them up). Undefined when a mandatory codeword does not fit the block
+ * capacity.
+ */
+export function errorCodewordsFor(
+  version: number,
+  ec: EcLevel,
+  contentLength: number,
+  policy: ErrorPolicy,
+  margin: number,
+  pressure: CodewordPressure,
+  order: ErrorOrder,
+): { codewords: number[]; mandatory: number[] } | undefined {
+  if (policy === "none") return { codewords: [], mandatory: [] };
   const bl = blockLayout(version, ec);
   const slots = streamSlots(bl);
   const offsets = blockDataOffsets(bl);
@@ -64,27 +172,32 @@ export function errorCodewordsFor(version: number, ec: EcLevel, contentLength: n
   const chosen: number[] = [];
   const take = (i: number): boolean => {
     const s = slots[i];
-    if (s === undefined || (used[s.block] ?? 0) >= cap) return false;
+    if (s === undefined || (used[s.block] ?? 0) >= cap || chosen.includes(i)) return false;
     used[s.block] = (used[s.block] ?? 0) + 1;
     chosen.push(i);
     return true;
   };
-  const carriesContent = (i: number): boolean => {
-    const s = slots[i];
-    if (s === undefined || s.kind !== "data") return false;
-    return ((offsets[s.block] ?? 0) + s.indexInBlock) * 8 < contentLength;
-  };
-  const forced = forcedCodewords(version);
-  for (const i of forced.filter(carriesContent)) if (!take(i)) return undefined;
-  if (policy === "forced-content") return chosen;
-  for (const i of forced.filter((i) => !carriesContent(i))) take(i);
-  if (policy === "forced") return chosen;
-  // max: fill the remaining capacity with EC codewords, last ones first.
-  for (let i = slots.length - 1; i >= 0; i--) {
-    const s = slots[i];
-    if (s !== undefined && s.kind === "ec" && !chosen.includes(i)) take(i);
+  const content = (i: number): boolean => carriesContent(slots[i], offsets, contentLength);
+  const cover = coverCodewords(version).filter((i) => i < slots.length);
+  if (policy === "cover") {
+    for (const i of cover.filter(content)) if (!take(i)) return undefined;
+    const mandatory = chosen.slice();
+    for (const i of cover) take(i);
+    return { codewords: chosen, mandatory };
   }
-  return chosen;
+  const all = slots.map((_, i) => i);
+  const hit = (i: number): number => (pressure.constant[i] ?? 0) + (pressure.contested[i] ?? 0);
+  for (const i of all.filter((i) => (pressure.mismatched[i] ?? 0) > 0)) if (!take(i)) return undefined;
+  const mandatory = chosen.slice();
+  const ecFromEnd = all.filter((i) => slots[i]?.kind === "ec").reverse();
+  if (order === "tail") {
+    for (const i of all.filter((i) => (pressure.constant[i] ?? 0) > 0)) take(i);
+  } else {
+    const ranked = all.filter((i) => hit(i) > 0).sort((a, b) => hit(b) - hit(a) || b - a);
+    for (const i of ranked) take(i);
+  }
+  for (const i of ecFromEnd) take(i);
+  return { codewords: chosen, mandatory };
 }
 
 function mulberry32(seed: number): () => number {
@@ -98,104 +211,277 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-export function searchQuad(opts: SearchOptions): SearchResult {
-  if (opts.contents.length !== FRAME_COUNT) throw new RangeError(`need ${FRAME_COUNT} contents, got ${opts.contents.length}`);
-  const ecLevels = opts.ecLevels ?? EC_LEVELS;
-  const masks = opts.masks ?? [0, 1, 2, 3, 4, 5, 6, 7];
-  const margin = opts.margin ?? 0;
-  const budget = Math.max(
-    0,
-    ...ecLevels.map((ec) => {
-      const bl = blockLayout(opts.version, ec);
-      return bl.dataPerBlock.length * Math.floor(bl.ecPerBlock / 2);
-    }),
-  );
-  const model = new QuadModel(opts.version, { secondCopy: opts.secondCopy, errorCodewordBudget: budget });
+/** Number of equations a frame leaves on M for its EC rows: 8 per EC-protected codeword not in E. */
+export function ecEquationCount(version: number, ec: EcLevel, margin: number): number {
+  const bl = blockLayout(version, ec);
+  return 8 * bl.dataPerBlock.length * (bl.ecPerBlock - Math.max(0, Math.floor(bl.ecPerBlock / 2) - margin));
+}
 
-  type Candidate = { cfg: FrameChoice; rows: FrameEquations };
-  const candidates: Candidate[][] = [];
-  for (let k = 0; k < FRAME_COUNT; k++) {
-    const segments = [autoSegment(opts.contents[k] ?? "")];
-    const list: Candidate[] = [];
-    for (const ec of ecLevels) {
-      const capacity = blockLayout(opts.version, ec).totalData * 8;
-      const content = contentBits(segments, opts.version, capacity);
-      if (content === undefined) continue;
-      const errorCodewords = errorCodewordsFor(opts.version, ec, content.length, opts.errorPolicy, margin);
-      if (errorCodewords === undefined) continue;
-      for (const mask of masks) {
-        const cfg: FrameChoice = { ec, mask, errorCodewords, content, segments };
-        list.push({ cfg, rows: model.frameEquations(k, cfg) });
-      }
+/** Adds the soft rows of the given frames to a clone; undefined when some copy needs more than the tolerance. */
+function addSoft(sys: Gf2System, infos: readonly InfoEquations[]): { sys: Gf2System; mismatches: number[] } | undefined {
+  const branch = sys.clone();
+  const mismatches: number[] = [];
+  for (const info of infos) {
+    let total = 0;
+    for (const copy of info.soft) {
+      let miss = 0;
+      for (const eq of copy) if (branch.add(eq.row.slice()) === "inconsistent") miss++;
+      if (miss > NEAR_COPY_MISMATCHES) return undefined;
+      total += miss;
     }
-    candidates.push(list);
+    mismatches.push(total);
   }
+  return { sys: branch, mismatches };
+}
 
-  let visited = 0;
-  let deepest = 0;
-  const conflicts = new Map<string, number>();
-  const chosen: FrameChoice[] = [];
-  const chosenRows: FrameEquations[] = [];
-  let mismatches: number[] = [];
-  // Soft rows go in after all hard rows of all frames, so dropping one never invalidates a hard row.
-  // A soft row that is inconsistent now stays inconsistent once more rows are added, so the check also prunes
-  // partial assignments (frames 0..k) before the walk goes deeper.
-  const addSoft = (sys: Gf2System, upTo: number): Gf2System | undefined => {
-    const branch = sys.clone();
-    const dropped: number[] = [];
-    for (const rows of chosenRows.slice(0, upTo)) {
-      let total = 0;
-      for (const word of rows.soft) {
-        let miss = 0;
-        for (const eq of word) if (branch.add(eq.row.slice()) === "inconsistent") miss++;
-        if (miss > NEAR_COPY_MISMATCHES) {
-          conflicts.set("second copy beyond tolerance", (conflicts.get("second copy beyond tolerance") ?? 0) + 1);
-          return undefined;
-        }
-        total += miss;
-      }
-      dropped.push(total);
+type InfoCandidate = { ec: EcLevel; mask: number; info: InfoEquations };
+export type InfoSolution = { assignment: InfoCandidate[]; sys: Gf2System; mismatches: number[] };
+
+/**
+ * Assignments whose exact info rows are consistent and whose near copies stay within tolerance. Frames 1-3 try
+ * frame 0's (EC, mask) first: neighbouring frames overlay each other's format copies, so equal words fit best.
+ */
+export function infoAssignments(model: QuadModel, ecLevels: readonly EcLevel[], masks: readonly number[], sharedEc: boolean, limit: number, conflicts: Map<string, number>): InfoSolution[] {
+  const perFrame: InfoCandidate[][] = [];
+  for (let k = 0; k < FRAME_COUNT; k++) perFrame.push(ecLevels.flatMap((ec) => masks.map((mask) => ({ ec, mask, info: model.infoEquations(k, ec, mask) }))));
+  const out: InfoSolution[] = [];
+  const chosen: InfoCandidate[] = [];
+  let visits = 0;
+  const walk = (sys: Gf2System, k: number): void => {
+    if (out.length >= limit || visits > 200_000) return;
+    if (k === FRAME_COUNT) {
+      const soft = addSoft(sys, chosen.map((c) => c.info));
+      if (soft !== undefined) out.push({ assignment: chosen.slice(), sys: soft.sys, mismatches: soft.mismatches });
+      return;
     }
-    mismatches = dropped;
-    return branch;
-  };
-  const walk = (sys: Gf2System, k: number): Gf2System | undefined => {
-    if (k === FRAME_COUNT) return addSoft(sys, FRAME_COUNT);
-    // Neighbouring frames overlay each other's format copies, so the (ec, mask) of frame 0 is tried first: with
-    // equal words the second copies mismatch only where they cross the timing lines.
     const first = chosen[0];
-    const list = candidates[k] ?? [];
-    const ordered = k === 0 || first === undefined ? list : [...list.filter((c) => c.cfg.ec === first.ec && c.cfg.mask === first.mask), ...list.filter((c) => c.cfg.ec !== first.ec || c.cfg.mask !== first.mask)];
+    const list = (perFrame[k] ?? []).filter((c) => !sharedEc || first === undefined || c.ec === first.ec);
+    const ordered = first === undefined ? list : [...list.filter((c) => c.ec === first.ec && c.mask === first.mask), ...list.filter((c) => c.ec !== first.ec || c.mask !== first.mask)];
     for (const cand of ordered) {
-      visited++;
+      visits++;
       const branch = sys.clone();
-      let conflict: string | undefined;
-      for (const eq of cand.rows.hard) {
-        if (branch.add(eq.row.slice()) === "inconsistent") {
-          conflict = eq.label;
-          break;
-        }
-      }
-      if (conflict !== undefined) {
-        const key = conflict.replace(/bit \d+$/, "bit *").replace(/codeword \d+/, "codeword *");
+      const bad = cand.info.exact.find((eq) => branch.add(eq.row.slice()) === "inconsistent");
+      if (bad !== undefined) {
+        const key = bad.label.replace(/^frame \d+ /, "").replace(/bit \d+$/, "bit *");
         conflicts.set(key, (conflicts.get(key) ?? 0) + 1);
         continue;
       }
-      chosen[k] = cand.cfg;
-      chosenRows[k] = cand.rows;
-      if (k + 1 < FRAME_COUNT && addSoft(branch, k + 1) === undefined) continue;
-      deepest = Math.max(deepest, k + 1);
-      const done = walk(branch, k + 1);
-      if (done !== undefined) return done;
+      chosen[k] = cand;
+      if (addSoft(branch, chosen.slice(0, k + 1).map((c) => c.info)) === undefined) {
+        conflicts.set("near copy beyond tolerance", (conflicts.get("near copy beyond tolerance") ?? 0) + 1);
+        continue;
+      }
+      walk(branch, k + 1);
+      if (out.length >= limit) return;
     }
-    return undefined;
+    chosen.length = k;
   };
-  const solved = walk(model.newSystem(), 0);
-  if (solved === undefined) {
-    const reason = candidates.some((c) => c.length === 0) ? "some frame has no candidate (content too long or error policy over capacity)" : "no combination of EC level and mask is consistent";
-    return { ok: false, reason, visited, deepest, conflicts };
+  walk(model.newSystem(), 0);
+  return out;
+}
+
+/** A content bit of one frame that contradicts a content bit another frame put on the same cell of M. */
+type Collision = { frame: number; owner: number; other: { frame: number; owner: number } };
+type DataAttempt =
+  | { ok: true; sys: Gf2System }
+  | { ok: false; conflicts: Array<Map<number, number>>; collisions: Collision[]; labels: Map<string, number>; count: number };
+
+/** The only variable of a row, or -1 when the row has none or several. */
+function singleVar(row: Uint32Array, nVars: number): number {
+  let found = -1;
+  for (let w = 0; w <= nVars >>> 5; w++) {
+    let word = row[w] ?? 0;
+    if (w === nVars >>> 5) word &= (1 << (nVars & 31)) - 1;
+    while (word !== 0) {
+      const low = word & -word;
+      if (found !== -1) return -1;
+      found = (w << 5) + (31 - Math.clz32(low));
+      word ^= low;
+    }
   }
-  const rand = mulberry32(opts.seed ?? 1);
-  const x = solved.solve(() => (rand() < 0.5 ? 0 : 1));
-  return { ok: true, matrix: model.materialize(x), frames: chosen.slice(0, FRAME_COUNT), rank: solved.rank, nVars: model.nVars, visited, secondCopyMismatches: mismatches };
+  return found;
+}
+
+/**
+ * Adds content rows of all frames, then EC rows of all frames, starting each part at frame `first`. A content row
+ * that contradicts another frame's content bit on the same cell is reported as a collision (either frame may give
+ * its codeword up to RS); any other contradicting row is charged to its own codeword.
+ */
+function addData(base: Gf2System, rows: ReadonlyArray<{ content: Labeled[]; ec: Labeled[] }>, first: number): DataAttempt {
+  const sys = base.clone();
+  const conflicts = rows.map(() => new Map<number, number>());
+  const collisions: Collision[] = [];
+  const claims = new Map<number, { frame: number; owner: number }>();
+  const labels = new Map<string, number>();
+  let count = 0;
+  for (const part of ["content", "ec"] as const) {
+    rows.forEach((_, j) => {
+      const k = (j + first) % rows.length;
+      const r = rows[k];
+      if (r === undefined) return;
+      for (const eq of r[part]) {
+        const v = part === "content" ? singleVar(eq.row, sys.nVars) : -1;
+        if (sys.add(eq.row.slice()) !== "inconsistent") {
+          if (v >= 0 && !claims.has(v)) claims.set(v, { frame: k, owner: eq.owner });
+          continue;
+        }
+        count++;
+        const key = eq.label.replace(/^frame \d+ /, "").replace(/bit \d+$/, "bit *").replace(/codeword \d+/, "codeword *");
+        labels.set(key, (labels.get(key) ?? 0) + 1);
+        const other = v >= 0 ? claims.get(v) : undefined;
+        if (other !== undefined && other.frame !== k) {
+          collisions.push({ frame: k, owner: eq.owner, other });
+          continue;
+        }
+        const m = conflicts[k];
+        m?.set(eq.owner, (m.get(eq.owner) ?? 0) + 1);
+      }
+    });
+  }
+  return count === 0 ? { ok: true, sys } : { ok: false, conflicts, collisions, labels, count };
+}
+
+/**
+ * Charges each collision to the side whose block has more room left (capacity minus pinned members), so a
+ * cell two frames fight over costs one error codeword instead of two.
+ */
+function chargeCollisions(version: number, ecOf: readonly EcLevel[], margin: number, attempt: Extract<DataAttempt, { ok: false }>, pinned: ReadonlyArray<ReadonlySet<number>>): void {
+  const room = (frame: number, owner: number): number => {
+    const ec = ecOf[frame];
+    if (ec === undefined) return -1;
+    const bl = blockLayout(version, ec);
+    const slots = streamSlots(bl);
+    const block = slots[owner]?.block;
+    const charged = [...(pinned[frame] ?? []), ...(attempt.conflicts[frame]?.keys() ?? [])].filter((i) => slots[i]?.block === block);
+    return Math.floor(bl.ecPerBlock / 2) - margin - new Set(charged).size;
+  };
+  for (const c of attempt.collisions) {
+    const mine = attempt.conflicts[c.frame];
+    const theirs = attempt.conflicts[c.other.frame];
+    if (mine?.has(c.owner) || theirs?.has(c.other.owner)) continue;
+    const side = room(c.frame, c.owner) >= room(c.other.frame, c.other.owner) ? { m: mine, owner: c.owner } : { m: theirs, owner: c.other.owner };
+    side.m?.set(side.owner, (side.m.get(side.owner) ?? 0) + 1);
+  }
+}
+
+const COUNT_SLACK = 64;
+
+export function searchQuad(opts: SearchOptions): SearchResult {
+  if (opts.contents.length !== FRAME_COUNT) throw new RangeError(`need ${FRAME_COUNT} contents, got ${opts.contents.length}`);
+  const margin = opts.margin ?? 0;
+  const order = opts.errorOrder ?? "pressure";
+  const repairRounds = opts.errorPolicy === "max" ? (opts.repairRounds ?? 8) : 0;
+  const masks = opts.masks ?? [0, 1, 2, 3, 4, 5, 6, 7];
+  const segments = opts.contents.map((c) => [autoSegment(c)]);
+  // Cheapest EC level first: fewest equations left on M per frame.
+  const ecLevels = [...(opts.ecLevels ?? EC_LEVELS)]
+    .filter((ec) => segments.every((s) => contentBits(s, opts.version, blockLayout(opts.version, ec).totalData * 8) !== undefined))
+    .sort((a, b) => ecEquationCount(opts.version, a, margin) - ecEquationCount(opts.version, b, margin));
+  const conflicts = new Map<string, number>();
+  if (ecLevels.length === 0) return { ok: false, reason: "content too long for every EC level", assignmentsTried: 0, conflicts };
+  const budget = Math.max(0, ...ecLevels.map((ec) => blockLayout(opts.version, ec).dataPerBlock.length * Math.floor(blockLayout(opts.version, ec).ecPerBlock / 2)));
+  const model = new QuadModel(opts.version, { info: opts.info ?? DEFAULT_INFO_COPIES, errorCodewordBudget: budget });
+
+  const infos = infoAssignments(model, ecLevels, masks, opts.sharedEc ?? false, opts.maxAssignments ?? 16, conflicts);
+  infos.sort((a, b) => cost(a) - cost(b));
+  function cost(s: InfoSolution): number {
+    return s.assignment.reduce((acc, c) => acc + ecEquationCount(opts.version, c.ec, margin), 0) * 4 + s.mismatches.reduce((x, y) => x + y, 0);
+  }
+  if (infos.length === 0) return { ok: false, reason: "no (EC level, mask) assignment fits the format / version copies", assignmentsTried: 0, conflicts };
+
+  let tried = 0;
+  for (const sol of infos) {
+    tried++;
+    const content = sol.assignment.map((c, k) => contentBits(segments[k] ?? [], opts.version, blockLayout(opts.version, c.ec).totalData * 8) ?? []);
+    const lengths = content.map((c) => c.length);
+    const ecOf = sol.assignment.map((c) => c.ec);
+    const pressure = sol.assignment.map((c, k) => codewordPressure(model, k, ecOf, c.mask, content));
+    const errors = sol.assignment.map((c, k) => errorCodewordsFor(opts.version, c.ec, lengths[k] ?? 0, opts.errorPolicy, margin, pressure[k] ?? { constant: [], mismatched: [], contested: [] }, order));
+    if (errors.some((e) => e === undefined)) {
+      conflicts.set("mandatory error codewords over block capacity", (conflicts.get("mandatory error codewords over block capacity") ?? 0) + 1);
+      continue;
+    }
+    const sets = errors.map((e) => e?.codewords ?? []);
+    // Counting bound: every frame leaves 8 equations per EC-protected codeword outside E plus its content bits on
+    // M, and M has nVars cells beyond what the info rows took. COUNT_SLACK covers content bits that land on
+    // constants and happen to agree (measured: up to 16 bits over at version 9).
+    const needed = sol.assignment.reduce((acc, c, k) => {
+      const bl = blockLayout(opts.version, c.ec);
+      return acc + 8 * (bl.dataPerBlock.length * bl.ecPerBlock - (sets[k]?.length ?? 0)) + (lengths[k] ?? 0);
+    }, 0);
+    if (needed > model.varCell.length - sol.sys.rank + COUNT_SLACK) {
+      conflicts.set("over the counting bound", (conflicts.get("over the counting bound") ?? 0) + 1);
+      continue;
+    }
+    const mandatory = errors.map((e) => new Set(e?.mandatory ?? []));
+    let best = Number.POSITIVE_INFINITY;
+    let stale = 0;
+    for (let round = 0; round <= repairRounds; round++) {
+      const frames: FrameChoice[] = sol.assignment.map((c, k) => ({ ec: c.ec, mask: c.mask, errorCodewords: sets[k] ?? [], content: content[k] ?? [], segments: segments[k] ?? [] }));
+      const attempt = addData(sol.sys, frames.map((f, k) => model.dataEquations(k, f)), round % FRAME_COUNT);
+      opts.onAttempt?.({ assignment: sol.assignment, round, contradictions: attempt.ok ? 0 : attempt.count, labels: attempt.ok ? new Map() : attempt.labels, errorCodewords: sets.map((e) => e.slice()), contradictingCodewords: attempt.ok ? [] : attempt.conflicts });
+      if (attempt.ok) {
+        // A free info copy is whatever the other frames leave there; redraw the unconstrained cells until no copy
+        // reads as a wrong word.
+        for (let s = 0; s < 16; s++) {
+          const rand = mulberry32((opts.seed ?? 1) + s);
+          const matrix = model.materialize(attempt.sys.solve(() => (rand() < 0.5 ? 0 : 1)));
+          if (frames.some((f, k) => wrongInfoCopies(frameView(matrix, k), f.ec, f.mask).length > 0)) continue;
+          return { ok: true, matrix, frames, rank: attempt.sys.rank, nVars: model.nVars, assignmentsTried: tried, repairRounds: round, infoMismatches: sol.mismatches };
+        }
+        conflicts.set("free info copy reads as a wrong word", (conflicts.get("free info copy reads as a wrong word") ?? 0) + 1);
+        break;
+      }
+      if (round === repairRounds) {
+        for (const [key, n] of attempt.labels) conflicts.set(key, (conflicts.get(key) ?? 0) + n);
+        break;
+      }
+      if (attempt.count < best) {
+        best = attempt.count;
+        stale = 0;
+      } else if (++stale >= 2) {
+        for (const [key, n] of attempt.labels) conflicts.set(key, (conflicts.get(key) ?? 0) + n);
+        break;
+      }
+      chargeCollisions(opts.version, ecOf, margin, attempt, mandatory);
+      // Codewords that once contradicted stay pinned in E, so the exchange never cycles back to them.
+      attempt.conflicts.forEach((m, k) => {
+        for (const cw of m.keys()) mandatory[k]?.add(cw);
+      });
+      const changed = sol.assignment.map((c, k) => repair(opts.version, c.ec, margin, sets[k] ?? [], attempt.conflicts[k] ?? new Map(), mandatory[k] ?? new Set(), pressure[k]));
+      if (!changed.some((x) => x)) {
+        for (const [key, n] of attempt.labels) conflicts.set(key, (conflicts.get(key) ?? 0) + n);
+        break;
+      }
+    }
+  }
+  return { ok: false, reason: "no assignment is consistent with the contents", assignmentsTried: tried, conflicts };
+}
+
+/**
+ * Moves the codewords that produced contradicting rows into E (in place). A full block gives up its member with the
+ * fewest pressured bits that neither produced a contradiction nor is mandatory. Returns whether E changed.
+ */
+function repair(version: number, ec: EcLevel, margin: number, set: number[], hits: Map<number, number>, mandatory: ReadonlySet<number>, pressure: CodewordPressure | undefined): boolean {
+  const bl = blockLayout(version, ec);
+  const slots = streamSlots(bl);
+  const cap = Math.floor(bl.ecPerBlock / 2) - margin;
+  const score = (i: number): number => (pressure?.constant[i] ?? 0) + (pressure?.contested[i] ?? 0);
+  let changed = false;
+  for (const [cw] of [...hits].sort((a, b) => b[1] - a[1])) {
+    if (cw < 0 || set.includes(cw)) continue;
+    // cw itself is pinned in `mandatory` by the caller; the member given up must be neither pinned nor cw.
+    const block = slots[cw]?.block;
+    if (block === undefined) continue;
+    const members = set.filter((i) => slots[i]?.block === block);
+    if (members.length >= cap) {
+      const removable = members.filter((i) => !mandatory.has(i) && !hits.has(i)).sort((a, b) => score(a) - score(b));
+      const out = removable[0];
+      if (out === undefined) continue;
+      set.splice(set.indexOf(out), 1);
+    }
+    set.push(cw);
+    changed = true;
+  }
+  return changed;
 }

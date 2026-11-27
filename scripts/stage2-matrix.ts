@@ -37,10 +37,10 @@ for (let version = minVersion; version <= maxVersion; version++) {
   let best: { len: number; r: Extract<SearchResult, { ok: true }> } | undefined;
   for (let len = 1; len <= 40; len++) {
     const t0 = performance.now();
-    const r = searchQuad({ version, contents: contentsOf(len), errorPolicy: "max", secondCopy: "near" });
+    const r = searchQuad({ version, contents: contentsOf(len), errorPolicy: "max" });
     const ms = Math.round(performance.now() - t0);
     if (!r.ok) {
-      summary.push(`| ${version} | ${best?.len ?? 0} | ${len} | ${r.visited} | ${ms} |`);
+      summary.push(`| ${version} | ${best?.len ?? 0} | ${len} | ${r.assignmentsTried} | ${ms} |`);
       break;
     }
     best = { len, r };
@@ -51,11 +51,11 @@ for (let version = minVersion; version <= maxVersion; version++) {
     const f = best.r.frames[k];
     const file = join(out, `quad-v${version}-cover-${COVERED_CORNER_NAMES[k]}.png`);
     await Bun.write(file, encodePng(rasterize(coverCorner(best.r.matrix, k))));
-    expectations.push({ file, label: `quad v${version} cover ${COVERED_CORNER_NAMES[k]} ${f?.ec}/mask ${f?.mask}/${f?.errorCodewords.length} planned errors/copy-1 mismatches ${best.r.secondCopyMismatches[k]}`, expected: contents[k] ?? "" });
+    expectations.push({ file, label: `quad v${version} cover ${COVERED_CORNER_NAMES[k]} ${f?.ec}/mask ${f?.mask}/${f?.errorCodewords.length} planned errors/info mismatches ${best.r.infoMismatches[k]}`, expected: contents[k] ?? "" });
   }
 }
 
-console.log("| version | longest length found | first failing length | candidates visited at failure | ms |");
+console.log("| version | longest length found | first failing length | assignments tried at failure | ms |");
 console.log("|---|---|---|---|---|");
 console.log(summary.join("\n"));
 console.log("");

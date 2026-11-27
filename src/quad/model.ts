@@ -16,6 +16,7 @@
 // Systematic RS means the message bits need no unknowns of their own, which keeps the system to roughly
 // (free cells) x (4 x EC bits + content) instead of carrying all 4 messages as unknowns.
 
+import * as v from "valibot";
 import { blockDataOffsets, streamSlots } from "../qr/codewords.ts";
 import type { Matrix } from "../qr/encode.ts";
 import { bitOf, formatBits, versionBits } from "../qr/info.ts";
@@ -35,25 +36,45 @@ export type FrameConfig = {
 };
 
 /**
- * How the second format (and version) copy of each frame is treated. Copy 0 (around the frame's top-left finder)
- * is always drawn exactly.
- * - exact: copy 1 is drawn exactly too
- * - near: copy 1 may differ from the frame's word in up to NEAR_COPY_MISMATCHES bits. BCH(15,5) / BCH(18,6) have
- *   minimum distance 7 / 8, so such a copy still decodes to the frame's own word and to no other.
- * - free: copy 1 cells are left to the other frames
+ * How one copy of the format (or version) information of a frame is drawn.
+ * - exact: every bit equals the frame's word
+ * - near: up to NEAR_COPY_MISMATCHES bits may differ. BCH(15,5) / BCH(18,6) have minimum distance 7 / 8, so such a
+ *   copy still decodes to the frame's own word and to no other.
+ * - free: the copy's cells are left to the other frames
+ * Copy 0 of the format sits around the frame's top-left finder, copy 1 is split between the other two finders;
+ * version copy 0 sits next to the top-right finder, copy 1 next to the bottom-left one.
  */
-export type SecondCopy = "exact" | "near" | "free";
+export const CopyModeSchema = v.picklist(["exact", "near", "free"]);
+export type CopyMode = v.InferOutput<typeof CopyModeSchema>;
+/** [copy 0, copy 1]; at least one copy must be readable (not free). */
+export const CopyPairSchema = v.pipe(
+  v.tuple([CopyModeSchema, CopyModeSchema]),
+  v.check(([a, b]) => a !== "free" || b !== "free", "at least one copy must be exact or near"),
+);
+export type CopyPair = v.InferOutput<typeof CopyPairSchema>;
+export type InfoCopies = { format: CopyPair; version: CopyPair };
 export const NEAR_COPY_MISMATCHES = 3;
 
+/**
+ * Format copy 1 crosses the other frames' timing lines and copy 0 of the neighbours, so it is near. Version copy 0
+ * of frame k+1 lies on 6 cells of frame k's format copy 0 and copy 1 of frame k-1 on 6 more; no format word agrees
+ * with the version word there at versions 7, 8 and 10 (only H / mask 7 at 9). Readers take the version from
+ * whichever copy decodes (docs/findings/2026-11-27-stage3-4-capacity.md), so copy 0 is left to the other frames and
+ * copy 1 is near. A free copy is checked after solving so that it never decodes to a wrong word (wrongInfoCopies).
+ */
+export const DEFAULT_INFO_COPIES: InfoCopies = { format: ["exact", "near"], version: ["free", "near"] };
+
 export type ModelOptions = {
-  secondCopy: SecondCopy;
+  info: InfoCopies;
   /** Maximum size of FrameConfig.errorCodewords, used to reserve variables. */
   errorCodewordBudget: number;
 };
 
-export type Labeled = { row: Uint32Array; label: string };
-/** hard: must all hold. soft: copy 1 rows under "near", of which up to NEAR_COPY_MISMATCHES per word may be dropped. */
-export type FrameEquations = { hard: Labeled[]; soft: Labeled[][] };
+/** owner: interleaved-stream index of the codeword the row belongs to (content bit or EC bit), -1 for info rows. */
+export type Labeled = { row: Uint32Array; label: string; owner: number };
+/** exact: must all hold. soft: rows of each "near" copy, of which up to NEAR_COPY_MISMATCHES per copy may be dropped. */
+export type InfoEquations = { exact: Labeled[]; soft: Labeled[][] };
+export type DataEquations = { content: Labeled[]; ec: Labeled[] };
 
 const parityCache = new Map<string, number[][]>();
 
@@ -105,11 +126,84 @@ export class QuadModel {
     return new Gf2System(this.nVars);
   }
 
-  /** Equations of frame k: hard rows in the order format copy 0, version copy 0, content, EC; soft rows per word. */
-  frameEquations(k: number, cfg: FrameConfig): FrameEquations {
-    const { size, layout } = this.geo;
+  private frameMap(k: number): Int32Array {
     const map = this.geo.frameCell[k];
     if (map === undefined) throw new RangeError(`frame ${k} out of range`);
+    return map;
+  }
+
+  /** Variable read at frame cell f of frame k, or -1 when the frame reads a constant there. */
+  private readVar(k: number, f: number): number {
+    const size = this.geo.size;
+    if (inCover(size, Math.floor(f / size), f % size)) return -1;
+    return this.cellVar[this.frameMap(k)[f] ?? 0] ?? -1;
+  }
+
+  /** Constant part of the value read at frame cell f of frame k (0 under the cover, the fixed value, or 0). */
+  private readConst(k: number, f: number): number {
+    const size = this.geo.size;
+    if (inCover(size, Math.floor(f / size), f % size)) return 0;
+    const fx = this.geo.fixed[this.frameMap(k)[f] ?? 0] ?? -1;
+    return fx === -1 ? 0 : fx;
+  }
+
+  private newRow(): Uint32Array {
+    return new Uint32Array((this.nVars >>> 5) + 1);
+  }
+
+  /** Format (and version, 7+) rows of frame k for EC level ec and mask, split by the copy modes of the options. */
+  infoEquations(k: number, ec: EcLevel, mask: number): InfoEquations {
+    const { layout } = this.geo;
+    const cellRow = (f: number, value: number, label: string): Labeled => {
+      const row = this.newRow();
+      const v = this.readVar(k, f);
+      if (v >= 0) flipBit(row, v);
+      if ((this.readConst(k, f) ^ value) === 1) flipBit(row, this.nVars);
+      return { row, label, owner: -1 };
+    };
+    const exact: Labeled[] = [];
+    const soft: Labeled[][] = [];
+    const words: Array<{ name: string; cells: [number[], number[]]; word: number; modes: CopyPair }> = [
+      { name: "format", cells: layout.formatCells, word: formatBits(ec, mask), modes: this.options.info.format },
+    ];
+    if (this.version >= 7) words.push({ name: "version", cells: layout.versionCells, word: versionBits(this.version), modes: this.options.info.version });
+    for (const { name, cells, word, modes } of words) {
+      modes.forEach((mode, copy) => {
+        if (mode === "free") return;
+        const rows = (cells[copy] ?? []).map((f, i) => cellRow(f, bitOf(word, i), `frame ${k} ${name} copy ${copy} bit ${i}`));
+        if (mode === "exact") exact.push(...rows);
+        else soft.push(rows);
+      });
+    }
+    return { exact, soft };
+  }
+
+  /**
+   * Per stream codeword of frame k: content bits that the frame reads as a constant (covered corner, another
+   * frame's timing) and that disagree with the content after unmasking. Only such codewords must be read wrong;
+   * a content bit on a constant that happens to agree costs nothing.
+   */
+  constantMismatches(k: number, ec: EcLevel, mask: number, content: readonly number[]): number[] {
+    const { size, layout } = this.geo;
+    const bl = blockLayout(this.version, ec);
+    const offsets = blockDataOffsets(bl);
+    const out = new Array<number>(bl.totalCodewords).fill(0);
+    streamSlots(bl).forEach((s, i) => {
+      if (s.kind !== "data") return;
+      const base = ((offsets[s.block] ?? 0) + s.indexInBlock) * 8;
+      for (let t = 0; t < 8 && base + t < content.length; t++) {
+        const f = layout.bitCell[i * 8 + t] ?? 0;
+        if (this.readVar(k, f) >= 0) continue;
+        const read = this.readConst(k, f) ^ maskBit(mask, Math.floor(f / size), f % size);
+        if (read !== content[base + t]) out[i] = (out[i] ?? 0) + 1;
+      }
+    });
+    return out;
+  }
+
+  /** Content and EC rows of frame k (the format rows come from infoEquations). */
+  dataEquations(k: number, cfg: FrameConfig): DataEquations {
+    const { size, layout } = this.geo;
     const bl = blockLayout(this.version, cfg.ec);
     const errSet = new Set(cfg.errorCodewords);
     if (errSet.size > this.options.errorCodewordBudget) throw new RangeError(`frame ${k}: ${errSet.size} error codewords exceed the budget`);
@@ -126,50 +220,18 @@ export class QuadModel {
 
     const nVars = this.nVars;
     const eBase = this.varCell.length + k * this.options.errorCodewordBudget * 8;
-    // Read value at a frame cell: variable index (or -1) and constant.
-    const readVar = (f: number): number => {
-      const r = Math.floor(f / size);
-      const c = f % size;
-      if (inCover(size, r, c)) return -1;
-      return this.cellVar[map[f] ?? 0] ?? -1;
-    };
-    const readConst = (f: number): number => {
-      const r = Math.floor(f / size);
-      const c = f % size;
-      if (inCover(size, r, c)) return 0;
-      const fx = this.geo.fixed[map[f] ?? 0] ?? -1;
-      return fx === -1 ? 0 : fx;
-    };
-    const out: Labeled[] = [];
-    const soft: Labeled[][] = [];
-    const cellRow = (f: number, value: number, label: string): Labeled => {
-      const row = new Uint32Array((nVars >>> 5) + 1);
-      const v = readVar(f);
-      if (v >= 0) flipBit(row, v);
-      if ((readConst(f) ^ value) === 1) flipBit(row, nVars);
-      return { row, label };
-    };
-    const words: Array<{ name: string; cells: [number[], number[]]; word: number }> = [{ name: "format", cells: layout.formatCells, word: formatBits(cfg.ec, cfg.mask) }];
-    if (this.version >= 7) words.push({ name: "version", cells: layout.versionCells, word: versionBits(this.version) });
-    for (const { name, cells, word } of words) {
-      cells[0].forEach((f, i) => out.push(cellRow(f, bitOf(word, i), `frame ${k} ${name} copy 0 bit ${i}`)));
-      if (this.options.secondCopy === "free") continue;
-      const second = cells[1].map((f, i) => cellRow(f, bitOf(word, i), `frame ${k} ${name} copy 1 bit ${i}`));
-      if (this.options.secondCopy === "exact") out.push(...second);
-      else soft.push(second);
-    }
-
     // Stream bit b -> (variable, constant) after unmasking.
-    const streamBitVar = (b: number): number => readVar(layout.bitCell[b] ?? 0);
+    const streamBitVar = (b: number): number => this.readVar(k, layout.bitCell[b] ?? 0);
     const streamBitConst = (b: number): number => {
       const f = layout.bitCell[b] ?? 0;
-      return readConst(f) ^ maskBit(cfg.mask, Math.floor(f / size), f % size);
+      return this.readConst(k, f) ^ maskBit(cfg.mask, Math.floor(f / size), f % size);
     };
 
-    // Message bits (data codewords in block order).
+    // Message bits (data codewords in block order) and the stream codeword each comes from.
     const offsets = blockDataOffsets(bl);
     const msgVar = new Int32Array(bl.totalData * 8).fill(-1);
     const msgConst = new Uint8Array(bl.totalData * 8);
+    const msgOwner = new Int32Array(bl.totalData);
     const ecStream: number[][] = bl.dataPerBlock.map(() => []);
     let eSlot = 0;
     slots.forEach((s, i) => {
@@ -177,34 +239,36 @@ export class QuadModel {
         ecStream[s.block]?.push(i);
         return;
       }
-      const base = ((offsets[s.block] ?? 0) + s.indexInBlock) * 8;
+      const cw = (offsets[s.block] ?? 0) + s.indexInBlock;
+      msgOwner[cw] = i;
       if (errSet.has(i)) {
-        for (let t = 0; t < 8; t++) msgVar[base + t] = eBase + eSlot * 8 + t;
+        for (let t = 0; t < 8; t++) msgVar[cw * 8 + t] = eBase + eSlot * 8 + t;
         eSlot++;
         return;
       }
       for (let t = 0; t < 8; t++) {
-        msgVar[base + t] = streamBitVar(i * 8 + t);
-        msgConst[base + t] = streamBitConst(i * 8 + t);
+        msgVar[cw * 8 + t] = streamBitVar(i * 8 + t);
+        msgConst[cw * 8 + t] = streamBitConst(i * 8 + t);
       }
     });
 
     if (cfg.content.length > msgVar.length) throw new RangeError(`frame ${k}: content of ${cfg.content.length} bits exceeds ${msgVar.length}`);
-    cfg.content.forEach((bit, i) => {
-      const row = new Uint32Array((nVars >>> 5) + 1);
+    const content: Labeled[] = cfg.content.map((bit, i) => {
+      const row = this.newRow();
       const v = msgVar[i] ?? -1;
       if (v >= 0) flipBit(row, v);
       if (((msgConst[i] ?? 0) ^ bit) === 1) flipBit(row, nVars);
-      out.push({ row, label: `frame ${k} content bit ${i}` });
+      return { row, label: `frame ${k} content bit ${i}`, owner: msgOwner[i >>> 3] ?? -1 };
     });
 
+    const ec: Labeled[] = [];
     bl.dataPerBlock.forEach((dataLen, b) => {
       const parity = parityMatrix(dataLen, bl.ecPerBlock);
       const msgBase = (offsets[b] ?? 0) * 8;
       (ecStream[b] ?? []).forEach((streamIndex, j) => {
         if (errSet.has(streamIndex)) return;
         for (let t = 0; t < 8; t++) {
-          const row = new Uint32Array((nVars >>> 5) + 1);
+          const row = this.newRow();
           let c = streamBitConst(streamIndex * 8 + t);
           const sv = streamBitVar(streamIndex * 8 + t);
           if (sv >= 0) flipBit(row, sv);
@@ -214,11 +278,11 @@ export class QuadModel {
             c ^= msgConst[msgBase + q] ?? 0;
           }
           if (c === 1) flipBit(row, nVars);
-          out.push({ row, label: `frame ${k} block ${b} ec codeword ${j} bit ${t}` });
+          ec.push({ row, label: `frame ${k} block ${b} ec codeword ${j} bit ${t}`, owner: streamIndex });
         }
       });
     });
-    return { hard: out, soft };
+    return { content, ec };
   }
 
   /** Module matrix of M from a solution vector. */
@@ -231,6 +295,36 @@ export class QuadModel {
     }
     return { size: this.geo.size, modules };
   }
+}
+
+function popcount(x: number): number {
+  let n = 0;
+  for (let y = x; y !== 0; y &= y - 1) n++;
+  return n;
+}
+
+const ALL_FORMAT_WORDS = (["L", "M", "Q", "H"] as const).flatMap((ec) => [0, 1, 2, 3, 4, 5, 6, 7].map((mask) => formatBits(ec, mask)));
+/** Version words 7-40: a reader matches the copy against all of them. */
+const ALL_VERSION_WORDS = Array.from({ length: 34 }, (_, i) => versionBits(i + 7));
+
+/**
+ * Copies of the frame's info words that a reader would decode (within NEAR_COPY_MISMATCHES bits) to a word other
+ * than the frame's own. Only free copies can do so; exact and near copies are within 3 bits of their own word and
+ * BCH distance keeps them at least 4 away from every other word.
+ */
+export function wrongInfoCopies(view: Matrix, ec: EcLevel, mask: number): string[] {
+  const layout = quadGeometry((view.size - 17) / 4).layout;
+  const read = (cells: number[]): number => cells.reduce((w, cell, i) => w | ((view.modules[cell] ?? 0) << i), 0);
+  const out: string[] = [];
+  const words: Array<{ name: string; cells: [number[], number[]]; own: number; all: number[] }> = [{ name: "format", cells: layout.formatCells, own: formatBits(ec, mask), all: ALL_FORMAT_WORDS }];
+  if (layout.version >= 7) words.push({ name: "version", cells: layout.versionCells, own: versionBits(layout.version), all: ALL_VERSION_WORDS });
+  for (const { name, cells, own, all } of words) {
+    cells.forEach((c, copy) => {
+      const w = read(c);
+      if (all.some((other) => other !== own && popcount(w ^ other) <= NEAR_COPY_MISMATCHES)) out.push(`${name} copy ${copy}`);
+    });
+  }
+  return out;
 }
 
 /** What a reader sees in frame k: M rotated, with the covered corner painted white. */
