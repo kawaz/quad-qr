@@ -7,7 +7,7 @@ import * as v from "valibot";
 import type { Matrix } from "../qr/encode.ts";
 import { toSvg } from "../render/svg.ts";
 import { toText } from "../render/text.ts";
-import { encodePng, rasterize } from "./png.ts";
+import { type CoverPaint, encodePng, paintCover, rasterize } from "./png.ts";
 
 /** text: Unicode half blocks; svg / png: images; json: a document describing the result (matrix rows as 0/1). */
 export const FORMATS = ["text", "svg", "png", "json"] as const;
@@ -24,8 +24,12 @@ export type Manifest = v.InferOutput<typeof ManifestSchema>;
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 
-/** One picture of the result. stem: file name without extension. expected: what a reader should show, if defined. */
-export type View = { stem: string; label: string; matrix: Matrix; expected?: string };
+/**
+ * One picture of the result. stem: file name without extension. expected: what a reader should show, if defined.
+ * cover: for a covered corner, the uncovered symbol and the paintings of the cover drawn on the PNG (one file per
+ * painting, stem + suffix); the other formats draw matrix (the cover square in white).
+ */
+export type View = { stem: string; label: string; matrix: Matrix; expected?: string; cover?: { symbol: Matrix; paints: Array<{ suffix: string; label: string; paint: CoverPaint }> } };
 export type Rendering = { scale: number; quietZone: number; invert: boolean };
 /** formats: in the order given; dir: undefined for standard output. */
 export type Target = { formats: Format[]; dir: string | undefined; views: "symbol" | "all" };
@@ -86,10 +90,22 @@ export async function writeOutput(target: Target, version: number, allViews: rea
       continue;
     }
     for (const view of views) {
+      const expected = view.expected === undefined ? {} : { expected: view.expected };
+      if (format === "png" && view.cover !== undefined) {
+        const opts = { quietZone: r.quietZone, scale: r.scale };
+        const base = rasterize(view.cover.symbol, opts);
+        for (const p of view.cover.paints) {
+          const file = `${view.stem}${p.suffix}.png`;
+          await Bun.write(join(dir, file), encodePng(paintCover(base, view.cover.symbol.size, opts, p.paint)));
+          written.push(file);
+          images.push({ file, format, label: `${view.label}${p.label}`, ...expected });
+        }
+        continue;
+      }
       const file = `${view.stem}.${EXT[format]}`;
       await Bun.write(join(dir, file), render(format, view.matrix, r));
       written.push(file);
-      images.push({ file, format, label: view.label, ...(view.expected === undefined ? {} : { expected: view.expected }) });
+      images.push({ file, format, label: view.label, ...expected });
     }
   }
   const manifest: Manifest = { version, images };

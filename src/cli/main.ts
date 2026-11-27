@@ -7,12 +7,13 @@ import { join } from "node:path";
 import * as v from "valibot";
 import { capacityTuned } from "../api/capacity.ts";
 import { CORNERS } from "../api/common.ts";
-import { generateTuned, type SearchTuning } from "../api/generate.ts";
+import { DEFAULT_MARGIN_TARGET, generateTuned, type SearchTuning } from "../api/generate.ts";
 import { encode } from "../qr/encode.ts";
 import { autoSegment } from "../qr/segments.ts";
 import { EC_LEVELS, EcLevelSchema, MaskSchema, VersionSchema } from "../qr/tables.ts";
-import { CopyPairSchema, DEFAULT_INFO_COPIES } from "../quad/model.ts";
+import { CopyPairSchema, CoverFillSchema, DEFAULT_INFO_COPIES } from "../quad/model.ts";
 import { FORMATS, type Json, ManifestSchema, planTarget, type Rendering, rows, type Target, type View, writeOutput } from "./output.ts";
+import { COVER_SHAPES, COVER_STYLES } from "./png.ts";
 import { COMMANDS, completionZsh, helpText, type ParsedArgs, parseArgs } from "./spec.ts";
 
 const IntString = v.pipe(v.string(), v.regex(/^\d+$/, "must be a non-negative integer"), v.transform(Number));
@@ -34,6 +35,8 @@ const RenderSchema = v.object({
 });
 const SearchSchema = v.object({
   margin: v.optional(IntString),
+  "cover-size": v.optional(IntString),
+  "cover-fill": v.optional(v.pipe(v.string(), CoverFillSchema)),
   ec: v.optional(v.pipe(ListOf(EC_LEVELS), v.minLength(1))),
   "shared-ec": Flag,
   "error-policy": v.optional(v.picklist(["none", "cover", "max"], "must be none, cover or max")),
@@ -41,7 +44,15 @@ const SearchSchema = v.object({
   "version-copies": v.optional(CopyPairString),
   "repair-rounds": v.optional(IntString),
 });
-const GenerateSchema = v.object({ ...RenderSchema.entries, ...SearchSchema.entries, version: v.optional(IntString), covers: Flag, seed: v.optional(IntString) });
+const GenerateSchema = v.object({
+  ...RenderSchema.entries,
+  ...SearchSchema.entries,
+  version: v.optional(IntString),
+  covers: Flag,
+  "cover-style": v.optional(ListOf(COVER_STYLES)),
+  "cover-shape": v.optional(ListOf(COVER_SHAPES)),
+  seed: v.optional(IntString),
+});
 const CapacitySchema = v.object({ ...SearchSchema.entries, version: v.optional(IntString), unequal: Flag });
 const EncodeSchema = v.object({
   ...RenderSchema.entries,
@@ -56,6 +67,7 @@ export const OPTION_SCHEMAS = { generate: GenerateSchema, capacity: CapacitySche
 function tuning(o: v.InferOutput<typeof SearchSchema>): SearchTuning {
   return {
     sharedEc: o["shared-ec"] === true,
+    ...(o["cover-fill"] === undefined ? {} : { coverFill: o["cover-fill"] }),
     ...(o["error-policy"] === undefined ? {} : { errorPolicy: o["error-policy"] }),
     ...(o["repair-rounds"] === undefined ? {} : { repairRounds: o["repair-rounds"] }),
     ...(o["format-copies"] === undefined && o["version-copies"] === undefined
@@ -98,13 +110,17 @@ async function runGenerate(args: ParsedArgs): Promise<void> {
   const o = parseWith(GenerateSchema, args);
   const to = target(o, o.covers === true);
   if (args.positional.length === 0) fail("generate needs 1-4 contents (see quad-qr generate --help)");
-  const r = generateTuned(args.positional, { version: o.version, margin: o.margin, ec: o.ec, seed: o.seed }, tuning(o));
+  const styled = o["cover-style"] !== undefined || o["cover-shape"] !== undefined;
+  if (styled && (o.covers !== true || !to.formats.includes("png") || to.dir === undefined)) fail("--cover-style / --cover-shape paint the covered PNG files; add --covers, --format png and --out DIR");
+  const r = generateTuned(args.positional, { version: o.version, margin: o.margin, coverSize: o["cover-size"], ec: o.ec, seed: o.seed }, tuning(o));
   if (!r.ok) {
     const hint = r.error.kind === "no-symbol" ? " (quad-qr capacity --version N shows how many bytes fit)" : r.error.kind === "invalid-contents" ? " (see quad-qr generate --help)" : "";
     fail(`${r.error.message}${hint}`);
   }
   const s = r.value;
-  console.error(`version ${s.version}${o.version === undefined ? " (the smallest that fits)" : ""}, margin ${s.margin}`);
+  const aim = o.margin ?? DEFAULT_MARGIN_TARGET;
+  const chosen = s.margin >= aim ? `the smallest keeping margin ${aim}` : `no version keeps margin ${aim}; the largest margin found`;
+  console.error(`version ${s.version}${o.version === undefined ? ` (${chosen})` : ""}, margin ${s.margin}, cover size ${s.coverSize}`);
   for (const c of CORNERS) {
     const f = s.corners[c];
     console.error(`  cover ${c}: ${JSON.stringify(f.content)} (${byteLength(f.content)} B), ec ${f.ec}, mask ${f.mask}, ${f.plannedErrorCodewords} planned error codewords`);
@@ -114,11 +130,27 @@ async function runGenerate(args: ParsedArgs): Promise<void> {
   const views: View[] = [
     // With one content everywhere, a reader that copes with the fourth finder reads it uncovered too.
     { stem: "quad", label: "quad (nothing covered)", matrix: s.matrix, ...(same ? { expected: texts[0] ?? "" } : {}) },
-    ...CORNERS.map((c) => ({ stem: `cover-${c}`, label: `cover ${c} (${s.corners[c].ec}, mask ${s.corners[c].mask})`, matrix: s.corners[c].covered, expected: s.corners[c].content })),
+    ...CORNERS.map((c, k) => ({
+      stem: `cover-${c}`,
+      label: `cover ${c} (${s.corners[c].ec}, mask ${s.corners[c].mask})`,
+      matrix: s.corners[c].covered,
+      expected: s.corners[c].content,
+      cover: {
+        symbol: s.matrix,
+        paints: (o["cover-style"] ?? ["white"]).flatMap((style) =>
+          (o["cover-shape"] ?? ["square"]).map((shape) => ({
+            suffix: styled ? `-${style}-${shape}` : "",
+            label: styled ? ` ${style} ${shape}` : "",
+            paint: { corner: k, size: s.coverSize, style, shape, seed: (o.seed ?? 1) + k },
+          })),
+        ),
+      },
+    })),
   ];
   const document: Json = {
     version: s.version,
     margin: s.margin,
+    coverSize: s.coverSize,
     size: s.matrix.size,
     matrix: rows(s.matrix),
     corners: Object.fromEntries(
@@ -136,14 +168,14 @@ async function runGenerate(args: ParsedArgs): Promise<void> {
 async function runCapacity(args: ParsedArgs): Promise<void> {
   const o = parseWith(CapacitySchema, args);
   if (o.version === undefined) fail("capacity needs --version N (see quad-qr capacity --help)");
-  const r = capacityTuned(o.version, { margin: o.margin, ec: o.ec, unequal: o.unequal === true }, tuning(o));
+  const r = capacityTuned(o.version, { margin: o.margin, coverSize: o["cover-size"], ec: o.ec, unequal: o.unequal === true }, tuning(o));
   if (!r.ok) fail(r.error.message);
   const c = r.value;
-  console.log(`version ${c.version}, margin ${c.margin}: ${c.equal} bytes per corner with equal lengths (${4 * c.equal} in total)`);
+  console.log(`version ${c.version}, margin ${c.margin}, cover size ${c.coverSize}: ${c.equal} bytes per corner with equal lengths (${4 * c.equal} in total)`);
   const unequal = c.unequal;
   if (unequal !== undefined) {
     const total = CORNERS.reduce((a, k) => a + unequal[k], 0);
-    console.log(`version ${c.version}, margin ${c.margin}: largest total ${total} bytes (${CORNERS.map((k) => `${k} ${unequal[k]}`).join(", ")})`);
+    console.log(`version ${c.version}, margin ${c.margin}, cover size ${c.coverSize}: largest total ${total} bytes (${CORNERS.map((k) => `${k} ${unequal[k]}`).join(", ")})`);
   }
   console.log("lengths are byte-mode contents; digits-only or upper-case contents pack tighter");
 }

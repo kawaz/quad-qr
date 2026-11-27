@@ -23,6 +23,7 @@ const CornerSchema = v.object({ content: v.string(), ec: v.string(), mask: v.num
 const DocumentSchema = v.object({
   version: v.number(),
   margin: v.number(),
+  coverSize: v.number(),
   size: v.number(),
   matrix: v.array(v.pipe(v.string(), v.regex(/^[01]+$/))),
   corners: v.object({ "bottom-right": CornerSchema, "top-right": CornerSchema, "top-left": CornerSchema, "bottom-left": CornerSchema }),
@@ -50,25 +51,32 @@ describe("generate: contents and version", () => {
   test("options after the contents, -- before a content starting with --", async () => {
     expect(contentsOf(document(await run("generate", "a", "--format", "json", "--", "--b")))).toEqual(["a", "--b", "a", "--b"]);
   });
-  test("the version defaults to the smallest that fits and says so", async () => {
+  // DR-0007: the smallest version keeping margin 2 (version 8 for one byte per corner; versions 4-7 carry a byte
+  // only with less), at the default cover size of that version (30% of 49 modules).
+  test("the version defaults to the smallest that keeps margin 2 and says so", async () => {
     const r = await run("generate", "n", "e", "s", "w", "--format", "json");
-    expect(document(r).version).toBe(2);
-    expect(r.stderr).toContain("version 2 (the smallest that fits), margin 0");
+    expect(document(r)).toMatchObject({ version: 8, margin: 2, coverSize: 15 });
+    expect(r.stderr).toContain("version 8 (the smallest keeping margin 2), margin 2, cover size 15");
   });
+  // A fixed version keeps the largest margin that fits there; version 4 carries one byte with margin 0 only.
   test("--version fixes the version", async () => {
     const r = await run("generate", "n", "--version", "4", "--format", "json");
-    expect(document(r).version).toBe(4);
-    expect(r.stderr).toContain("version 4, margin 0");
+    expect(document(r)).toMatchObject({ version: 4, margin: 0, coverSize: 10 });
+    expect(r.stderr).toContain("version 4, margin 0, cover size 10");
+  });
+  test("--cover-size sets the hidden square", async () => {
+    const r = await run("generate", "n", "--version", "5", "--cover-size", "8", "--format", "json");
+    expect(document(r)).toMatchObject({ version: 5, coverSize: 8 });
   });
 });
 
 describe("generate: formats and destinations", () => {
   test("text is the default on standard output: half blocks, two module rows per line", async () => {
-    const r = await run("generate", "n", "--version", "3");
+    const r = await run("generate", "n", "--version", "5");
     expect(r.code).toBe(0);
     const lines = r.text.split("\n").filter((l) => l !== "");
-    expect(lines.length).toBe(Math.ceil((29 + 8) / 2));
-    expect(lines.every((l) => /^[ ▀▄█]{37}$/.test(l))).toBe(true);
+    expect(lines.length).toBe(Math.ceil((37 + 8) / 2));
+    expect(lines.every((l) => /^[ ▀▄█]{45}$/.test(l))).toBe(true);
     expect(r.stderr).not.toContain("wrote");
   });
   test("svg and png on standard output", async () => {
@@ -105,6 +113,23 @@ describe("generate: formats and destinations", () => {
       rmSync(dir, { recursive: true });
     }
   });
+  // --cover-style / --cover-shape: one PNG per corner and painting, each listed with the corner's content.
+  test("--cover-style and --cover-shape paint the covered PNG files", async () => {
+    const dir = tempDir();
+    try {
+      const r = await run("generate", "a", "b", "--version", "5", "--out", dir, "--covers", "--cover-style", "skin,noise", "--cover-shape", "circle");
+      expect(r.code).toBe(0);
+      const corners = ["bottom-right", "top-right", "top-left", "bottom-left"];
+      expect(readdirSync(dir).sort()).toEqual([...corners.flatMap((c) => [`cover-${c}-noise-circle.png`, `cover-${c}-skin-circle.png`]), "manifest.json", "quad.png"].sort());
+      const m = v.parse(ManifestSchema, JSON.parse(await Bun.file(join(dir, "manifest.json")).text()));
+      expect(m.images.filter((i) => i.file.startsWith("cover-top-right-")).map((i) => [i.file, i.expected])).toEqual([
+        ["cover-top-right-skin-circle.png", "b"],
+        ["cover-top-right-noise-circle.png", "b"],
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
   // One content everywhere: the uncovered symbol is expected to read as it too (verify measures whether it does).
   test("several formats into a directory; one content gives the uncovered symbol an expected content", async () => {
     const dir = tempDir();
@@ -132,8 +157,13 @@ describe("errors name the cause and the remedy", () => {
     [["generate", "a", "--format", "text,svg"], "quad-qr: standard output takes one format, got text,svg; give --out DIR to write several"],
     [["generate", "a", "--format", "svg", "--covers"], "quad-qr: --covers writes one svg per view; give --out DIR"],
     [["generate", "a", "--format", "gif"], "quad-qr: --format: must be a comma separated list of text, svg, png, json"],
-    [["generate", "a", "--version", "1"], "quad-qr: version must be 2-10 (version 1 has too few free modules for a quad symbol)"],
-    [["generate", "x".repeat(60)], "quad-qr: contents of 60, 60, 60, 60 bytes fit no version from 2 to 10 with margin 0; shorten the contents or lower the margin (quad-qr capacity --version N shows how many bytes fit)"],
+    [["generate", "a", "--version", "1"], "quad-qr: version must be one of 2-14, 17, 20 (version 1 has too few free modules for a quad symbol)"],
+    [["generate", "a", "--version", "15"], "quad-qr: version must be one of 2-14, 17, 20 (at the others the four frames' alignment patterns do not line up)"],
+    [["generate", "x".repeat(60)], "quad-qr: contents of 60, 60, 60, 60 bytes fit no version (2-14, 17, 20) with any margin and the default cover size; shorten the contents or give a smaller cover size (quad-qr capacity --version N shows how many bytes fit)"],
+    [["generate", "a", "--cover-size", "7"], "quad-qr: coverSize must be 8 or more (the finder and its separator)"],
+    [["generate", "a", "--version", "2", "--cover-size", "17"], "quad-qr: coverSize 17 is too large for version 2 (at most 16: a larger square reaches the other finders, timing or format information)"],
+    [["generate", "a", "--cover-style", "skin"], "quad-qr: --cover-style / --cover-shape paint the covered PNG files; add --covers, --format png and --out DIR"],
+    [["generate", "a", "--cover-style", "blue"], "quad-qr: --cover-style: must be a comma separated list of white, skin, black, red, noise"],
     [["generate", "a", "--colour", "red"], "quad-qr: unknown option --colour for 'generate' (see quad-qr generate --help)"],
     [["capacity", "--margin", "1"], "quad-qr: capacity needs --version N (see quad-qr capacity --help)"],
     [["encode", "a", "b"], "quad-qr: encode takes one content, got 2 (see quad-qr encode --help)"],
@@ -148,9 +178,9 @@ describe("errors name the cause and the remedy", () => {
 
 describe("capacity and encode", () => {
   test("capacity prints the equal length per corner", async () => {
-    const r = await run("capacity", "--version", "3");
+    const r = await run("capacity", "--version", "5");
     expect(r.code).toBe(0);
-    const n = Number(/version 3, margin 0: (\d+) bytes per corner/.exec(r.text)?.[1]);
+    const n = Number(/version 5, margin 0, cover size 11: (\d+) bytes per corner/.exec(r.text)?.[1]);
     expect(n).toBeGreaterThanOrEqual(4);
   });
   test("encode writes a standard symbol in the same formats", async () => {

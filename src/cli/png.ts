@@ -1,4 +1,4 @@
-// Matrix -> grayscale PNG (8-bit, one byte per pixel), with a quiet zone and integer scaling.
+// Matrix -> PNG (8-bit grayscale, or RGB once a cover is painted on it), with a quiet zone and integer scaling.
 
 import { deflateSync } from "node:zlib";
 import type { Matrix } from "../qr/encode.ts";
@@ -6,20 +6,102 @@ import type { Matrix } from "../qr/encode.ts";
 export type RenderOptions = { scale: number; quietZone: number };
 export const DEFAULT_RENDER: RenderOptions = { scale: 8, quietZone: 4 };
 
-export type Raster = { width: number; height: number; /** 0 = black, 255 = white */ gray: Uint8Array };
+/** channels 1: gray (0 = black, 255 = white); channels 3: RGB. Pixels row-major, channels interleaved. */
+export type Raster = { width: number; height: number; channels: 1 | 3; data: Uint8Array };
 
 export function rasterize(m: Matrix, opts: RenderOptions = DEFAULT_RENDER): Raster {
   const side = (m.size + 2 * opts.quietZone) * opts.scale;
-  const gray = new Uint8Array(side * side).fill(255);
+  const data = new Uint8Array(side * side).fill(255);
   for (let r = 0; r < m.size; r++) {
     for (let c = 0; c < m.size; c++) {
       if ((m.modules[r * m.size + c] ?? 0) === 0) continue;
       const y0 = (r + opts.quietZone) * opts.scale;
       const x0 = (c + opts.quietZone) * opts.scale;
-      for (let y = y0; y < y0 + opts.scale; y++) gray.fill(0, y * side + x0, y * side + x0 + opts.scale);
+      for (let y = y0; y < y0 + opts.scale; y++) data.fill(0, y * side + x0, y * side + x0 + opts.scale);
     }
   }
-  return { width: side, height: side, gray };
+  return { width: side, height: side, channels: 1, data };
+}
+
+/**
+ * How a finger is imitated over a corner. style: what the reader sees there (white paper, skin with a shadowed
+ * rim, a dark or a red object, random gray noise). shape: the cover square, or the quarter disc of the same radius
+ * around the corner (inside the square). Both extend over the quiet zone beyond the corner.
+ */
+export const COVER_STYLES = ["white", "skin", "black", "red", "noise"] as const;
+export type CoverStyle = (typeof COVER_STYLES)[number];
+export const COVER_SHAPES = ["square", "circle"] as const;
+export type CoverShape = (typeof COVER_SHAPES)[number];
+/** corner: 0 bottom-right, 1 top-right, 2 top-left, 3 bottom-left (the order of the covered corners). */
+export type CoverPaint = { corner: number; size: number; style: CoverStyle; shape: CoverShape; seed: number };
+
+function rgb(img: Raster): Raster {
+  if (img.channels === 3) return img;
+  const data = new Uint8Array(img.width * img.height * 3);
+  img.data.forEach((g, i) => data.fill(g, i * 3, i * 3 + 3));
+  return { width: img.width, height: img.height, channels: 3, data };
+}
+
+/** Paints the cover over a rasterized symbol of `size` modules (rendered with opts); returns an RGB raster. */
+export function paintCover(img: Raster, size: number, opts: RenderOptions, p: CoverPaint): Raster {
+  const out = rgb(img);
+  const s = opts.scale;
+  const near = (opts.quietZone * s);
+  const far = (opts.quietZone + size) * s;
+  // Corner point of the symbol and the direction into it.
+  const right = p.corner === 0 || p.corner === 1;
+  const bottom = p.corner === 0 || p.corner === 3;
+  const cx = right ? far : near;
+  const cy = bottom ? far : near;
+  const radius = p.size * s;
+  let state = p.seed >>> 0 || 1;
+  const rand = (): number => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return (state >>> 0) / 4294967296;
+  };
+  const block = Math.max(1, Math.floor(s / 2));
+  const noise = new Map<number, number>();
+  for (let y = 0; y < out.height; y++) {
+    for (let x = 0; x < out.width; x++) {
+      // Distance into the symbol from the corner along each axis (negative: beyond the corner, in the quiet zone).
+      const dx = right ? cx - x - 0.5 : x + 0.5 - cx;
+      const dy = bottom ? cy - y - 0.5 : y + 0.5 - cy;
+      const inside = p.shape === "square" ? dx < radius && dy < radius : Math.hypot(dx, dy) < radius;
+      if (!inside) continue;
+      const edge = p.shape === "square" ? radius - Math.max(dx, dy) : radius - Math.hypot(dx, dy);
+      const color = colorAt(p.style, edge / s, () => {
+        const key = Math.floor(y / block) * out.width + Math.floor(x / block);
+        const g = noise.get(key) ?? Math.floor(rand() * 256);
+        noise.set(key, g);
+        return g;
+      }, rand);
+      out.data.set(color, (y * out.width + x) * 3);
+    }
+  }
+  return out;
+}
+
+/** edge: distance to the cover's boundary in modules. */
+function colorAt(style: CoverStyle, edge: number, noise: () => number, rand: () => number): [number, number, number] {
+  switch (style) {
+    case "white":
+      return [255, 255, 255];
+    case "black":
+      return [25, 25, 25];
+    case "red":
+      return [200, 30, 40];
+    case "noise": {
+      const g = noise();
+      return [g, g, g];
+    }
+    case "skin": {
+      // Shadowed rim one module wide, lighter skin inside, a little sensor noise.
+      const j = Math.floor(rand() * 24) - 12;
+      return edge < 1 ? [120 + j, 85 + j, 75 + j] : [224 + Math.min(j, 0), 172 + j, 150 + j];
+    }
+  }
 }
 
 const CRC_TABLE = (() => {
@@ -49,13 +131,15 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
 }
 
 export function encodePng(img: Raster): Uint8Array {
-  const raw = new Uint8Array(img.height * (img.width + 1));
-  for (let y = 0; y < img.height; y++) raw.set(img.gray.subarray(y * img.width, (y + 1) * img.width), y * (img.width + 1) + 1);
+  const stride = img.width * img.channels;
+  const raw = new Uint8Array(img.height * (stride + 1));
+  for (let y = 0; y < img.height; y++) raw.set(img.data.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
   const ihdr = new Uint8Array(13);
   const v = new DataView(ihdr.buffer);
   v.setUint32(0, img.width);
   v.setUint32(4, img.height);
-  ihdr.set([8, 0, 0, 0, 0], 8); // bit depth 8, grayscale, deflate, filter 0, no interlace
+  // bit depth 8, grayscale (0) or RGB (2), deflate, filter 0, no interlace
+  ihdr.set([8, img.channels === 3 ? 2 : 0, 0, 0, 0], 8);
   const parts = [
     new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk("IHDR", ihdr),

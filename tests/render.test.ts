@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { PNG } from "pngjs";
-import { encodePng, rasterize } from "../src/cli/png.ts";
+import { encodePng, paintCover, rasterize } from "../src/cli/png.ts";
 import type { Matrix } from "../src/qr/encode.ts";
 import { encode } from "../src/qr/encode.ts";
 import { autoSegment } from "../src/qr/segments.ts";
@@ -92,5 +92,40 @@ describe("png (CLI)", () => {
     expect(png.width).toBe(side * scale);
     const got = Array.from({ length: side }, (_, r) => Array.from({ length: side }, (_, c): number => ((png.data[((r * scale + 1) * png.width + c * scale + 1) * 4] ?? 255) === 0 ? 1 : 0)));
     expect(got).toEqual(bordered(sample, q));
+  });
+});
+
+describe("painted covers (CLI, for verify)", () => {
+  const opts = { scale: 2, quietZone: 3 };
+  /** Whether module (r, c) of the bordered picture is painted red (decoded independently). */
+  function redModules(corner: number, size: number, shape: "square" | "circle"): boolean[][] {
+    const img = paintCover(rasterize(sample, opts), sample.size, opts, { corner, size, style: "red", shape, seed: 1 });
+    const png = PNG.sync.read(Buffer.from(encodePng(img)));
+    const side = sample.size + 2 * opts.quietZone;
+    return Array.from({ length: side }, (_, r) => Array.from({ length: side }, (_, c) => (png.data[((r * opts.scale) * png.width + c * opts.scale) * 4] ?? 0) === 200));
+  }
+  // The square is N modules from the symbol's corner inwards and the whole quiet zone beyond it (a finger does not
+  // stop at the symbol's edge); nothing else changes.
+  test.each([0, 1, 2, 3])("the square of corner %i covers N modules and the quiet zone beyond", (corner) => {
+    const n = 9;
+    const q = opts.quietZone;
+    const last = q + sample.size - 1;
+    const red = redModules(corner, n, "square");
+    const right = corner === 0 || corner === 1;
+    const bottom = corner === 0 || corner === 3;
+    red.forEach((row, r) =>
+      row.forEach((painted, c) => {
+        const inRows = bottom ? r > last - n : r < q + n;
+        const inCols = right ? c > last - n : c < q + n;
+        expect([r, c, painted]).toEqual([r, c, inRows && inCols]);
+      }),
+    );
+  });
+  // The quarter disc is inside the square, so a symbol generated for the square also stands the disc.
+  test("the circle paints a subset of the square", () => {
+    const square = redModules(0, 9, "square");
+    const circle = redModules(0, 9, "circle");
+    expect(circle.flat().filter((x) => x).length).toBeGreaterThan(0);
+    circle.forEach((row, r) => row.forEach((painted, c) => expect(!painted || square[r]?.[c] === true).toBe(true)));
   });
 });
