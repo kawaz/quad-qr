@@ -5,8 +5,11 @@
 //   - for each frame, 8 variables per data codeword the frame is allowed to read wrong (its true value is then
 //     whatever the solution says, and Reed-Solomon restores it)
 //
-// What frame k reads at frame cell f: 0 (white) when f is under the cover, the fixed value when M's cell is fixed,
-// otherwise the cell's variable. A data bit is that read value XOR the frame's mask bit at f.
+// What frame k reads at frame cell f: the fixed value when M's cell is fixed, otherwise the cell's variable. Under the
+// cover the value is unknown (a finger, its shadow, whatever the camera sees): every codeword with a bit there is
+// left to Reed-Solomon, so no equation of frame k reads a covered cell. (With the "white" cover fill the covered
+// cells read as 0 instead, and only the codewords whose content disagrees with that need correcting.) A data bit is
+// the read value XOR the frame's mask bit at f.
 //
 // Equations of frame k (FrameConfig gives ec, mask, the error codewords E and the content bits)
 //   - format (and version, version 7+) information: the cells of the required copies equal the frame's word
@@ -23,6 +26,7 @@ import { bitOf, formatBits, versionBits } from "../qr/info.ts";
 import { maskBit } from "../qr/mask.ts";
 import { rsEncode } from "../qr/rs.ts";
 import { blockLayout, type EcLevel } from "../qr/tables.ts";
+import { layoutFor } from "../qr/layout.ts";
 import { FRAME_COUNT, inCover, type QuadGeometry, quadGeometry } from "./geometry.ts";
 import { flipBit, Gf2System } from "./gf2.ts";
 
@@ -64,8 +68,19 @@ export const NEAR_COPY_MISMATCHES = 3;
  */
 export const DEFAULT_INFO_COPIES: InfoCopies = { format: ["exact", "near"], version: ["free", "near"] };
 
+/**
+ * What a reader is assumed to see under the cover.
+ * - any: anything (finger, shadow, noise); every codeword with a bit under the cover is a planned error
+ * - white: light modules; a covered content bit that agrees with white XOR mask costs nothing
+ */
+export const CoverFillSchema = v.picklist(["any", "white"]);
+export type CoverFill = v.InferOutput<typeof CoverFillSchema>;
+/** size: side of the covered square in modules (geometry.ts: MIN_COVER_SIZE ... maxCoverSize). */
+export type CoverModel = { size: number; fill: CoverFill };
+
 export type ModelOptions = {
   info: InfoCopies;
+  cover: CoverModel;
   /** Maximum size of FrameConfig.errorCodewords, used to reserve variables. */
   errorCodewordBudget: number;
 };
@@ -104,7 +119,7 @@ export class QuadModel {
   readonly nVars: number;
 
   constructor(version: number, options: ModelOptions) {
-    this.geo = quadGeometry(version);
+    this.geo = quadGeometry(version, options.cover.size);
     this.options = options;
     const n2 = this.geo.size * this.geo.size;
     this.cellVar = new Int32Array(n2).fill(-1);
@@ -132,17 +147,21 @@ export class QuadModel {
     return map;
   }
 
-  /** Variable read at frame cell f of frame k, or -1 when the frame reads a constant there. */
+  /** True when frame cell f lies under the frame's cover. */
+  covered(f: number): boolean {
+    const { size, coverSize } = this.geo;
+    return inCover(size, coverSize, Math.floor(f / size), f % size);
+  }
+
+  /** Variable read at frame cell f of frame k, or -1 when the frame reads a constant there (white cover fill). */
   private readVar(k: number, f: number): number {
-    const size = this.geo.size;
-    if (inCover(size, Math.floor(f / size), f % size)) return -1;
+    if (this.covered(f)) return -1;
     return this.cellVar[this.frameMap(k)[f] ?? 0] ?? -1;
   }
 
-  /** Constant part of the value read at frame cell f of frame k (0 under the cover, the fixed value, or 0). */
+  /** Constant part of the value read at frame cell f of frame k (0 under a white cover, the fixed value, or 0). */
   private readConst(k: number, f: number): number {
-    const size = this.geo.size;
-    if (inCover(size, Math.floor(f / size), f % size)) return 0;
+    if (this.covered(f)) return 0;
     const fx = this.geo.fixed[this.frameMap(k)[f] ?? 0] ?? -1;
     return fx === -1 ? 0 : fx;
   }
@@ -217,6 +236,11 @@ export class QuadModel {
     perBlock.forEach((cnt, b) => {
       if (cnt > Math.floor(bl.ecPerBlock / 2)) throw new RangeError(`frame ${k}: block ${b} has ${cnt} error codewords, capacity ${Math.floor(bl.ecPerBlock / 2)}`);
     });
+    if (this.options.cover.fill === "any") {
+      // An equation on a covered cell would assume a value the reader may not see.
+      const exposed = layout.bitCell.findIndex((f, b) => b < bl.totalCodewords * 8 && this.covered(f) && !errSet.has(b >>> 3));
+      if (exposed !== -1) throw new RangeError(`frame ${k}: codeword ${exposed >>> 3} lies under the cover but is not a planned error`);
+    }
 
     const nVars = this.nVars;
     const eBase = this.varCell.length + k * this.options.errorCodewordBudget * 8;
@@ -313,7 +337,7 @@ const ALL_VERSION_WORDS = Array.from({ length: 34 }, (_, i) => versionBits(i + 7
  * BCH distance keeps them at least 4 away from every other word.
  */
 export function wrongInfoCopies(view: Matrix, ec: EcLevel, mask: number): string[] {
-  const layout = quadGeometry((view.size - 17) / 4).layout;
+  const layout = layoutFor((view.size - 17) / 4);
   const read = (cells: number[]): number => cells.reduce((w, cell, i) => w | ((view.modules[cell] ?? 0) << i), 0);
   const out: string[] = [];
   const words: Array<{ name: string; cells: [number[], number[]]; own: number; all: number[] }> = [{ name: "format", cells: layout.formatCells, own: formatBits(ec, mask), all: ALL_FORMAT_WORDS }];
@@ -327,26 +351,29 @@ export function wrongInfoCopies(view: Matrix, ec: EcLevel, mask: number): string
   return out;
 }
 
-/** What a reader sees in frame k: M rotated, with the covered corner painted white. */
-export function frameView(m: Matrix, k: number): Matrix {
-  const geo = quadGeometry((m.size - 17) / 4);
+/**
+ * What a reader sees in frame k: M rotated, with the covered corner (coverSize modules) painted by paint (frame row
+ * and column -> module; white by default).
+ */
+export function frameView(m: Matrix, k: number, coverSize: number, paint: (r: number, c: number) => number = () => 0): Matrix {
+  const geo = quadGeometry((m.size - 17) / 4, coverSize);
   const map = geo.frameCell[k];
   if (map === undefined) throw new RangeError(`frame ${k} out of range`);
   const modules = new Uint8Array(m.size * m.size);
   for (let f = 0; f < modules.length; f++) {
     const r = Math.floor(f / m.size);
     const c = f % m.size;
-    modules[f] = inCover(m.size, r, c) ? 0 : (m.modules[map[f] ?? 0] ?? 0);
+    modules[f] = inCover(m.size, coverSize, r, c) ? paint(r, c) & 1 : (m.modules[map[f] ?? 0] ?? 0);
   }
   return { size: m.size, modules };
 }
 
-/** M with the covered corner of frame k painted white, in M's own orientation (what gets printed and photographed). */
-export function coverCorner(m: Matrix, k: number): Matrix {
-  const geo = quadGeometry((m.size - 17) / 4);
+/** M with the covered corner of frame k (coverSize modules) painted white, in M's own orientation. */
+export function coverCorner(m: Matrix, k: number, coverSize: number): Matrix {
+  const geo = quadGeometry((m.size - 17) / 4, coverSize);
   const map = geo.frameCell[k];
   if (map === undefined) throw new RangeError(`frame ${k} out of range`);
   const modules = m.modules.slice();
-  for (let r = m.size - 8; r < m.size; r++) for (let c = m.size - 8; c < m.size; c++) modules[map[r * m.size + c] ?? 0] = 0;
+  for (let r = m.size - coverSize; r < m.size; r++) for (let c = m.size - coverSize; c < m.size; c++) modules[map[r * m.size + c] ?? 0] = 0;
   return { size: m.size, modules };
 }

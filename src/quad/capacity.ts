@@ -4,7 +4,7 @@
 import { decodeMatrix } from "../qr/decode.ts";
 import { blockLayout } from "../qr/tables.ts";
 import { FRAME_COUNT } from "./geometry.ts";
-import { frameView } from "./model.ts";
+import { type CoverFill, frameView } from "./model.ts";
 import { type SearchOptions, type SearchResult, searchQuad } from "./search.ts";
 
 export type CapacityOptions = Omit<SearchOptions, "version" | "contents">;
@@ -18,12 +18,24 @@ export function probeContent(k: number, len: number): string {
   return Array.from({ length: len }, (_, i) => (i === 0 ? ("nesw"[k] ?? "x") : (ALPHABET[(i + 7 * k) % ALPHABET.length] ?? "0"))).join("");
 }
 
-/** Every frame decodes to its content with at most (block capacity - margin) errors per block. */
+/**
+ * Paintings of the covered corner a frame must read through: white only for the "white" cover fill; white, dark and
+ * two random patterns for "any" (the worst case is bounded by construction, these check the construction).
+ */
+export function coverPaints(fill: CoverFill): Array<(r: number, c: number) => number> {
+  if (fill === "white") return [() => 0];
+  const random = (seed: number) => (r: number, c: number) => (Math.imul(r * 7919 + c * 104729 + seed, 2654435761) >>> 31) & 1;
+  return [() => 0, () => 1, random(1), random(2)];
+}
+
+/** Every frame decodes to its content with at most (block capacity - margin) errors per block, under every paint. */
 export function decodesWithin(r: Ok, version: number, contents: readonly string[], margin: number): boolean {
   return r.frames.every((f, k) => {
-    const d = decodeMatrix(frameView(r.matrix, k));
     const cap = Math.floor(blockLayout(version, f.ec).ecPerBlock / 2) - margin;
-    return d.ok && d.text === contents[k] && Math.max(0, ...d.errorsPerBlock) <= cap;
+    return coverPaints(r.cover.fill).every((paint) => {
+      const d = decodeMatrix(frameView(r.matrix, k, r.cover.size, paint));
+      return d.ok && d.text === contents[k] && Math.max(0, ...d.errorsPerBlock) <= cap;
+    });
   });
 }
 

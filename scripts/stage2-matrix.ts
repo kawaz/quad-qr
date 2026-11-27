@@ -8,6 +8,7 @@ import { encodePng, rasterize } from "../src/cli/png.ts";
 import { encode } from "../src/qr/encode.ts";
 import { autoSegment } from "../src/qr/segments.ts";
 import { COVERED_CORNER_NAMES } from "../src/quad/geometry.ts";
+import { MIN_COVER_SIZE } from "../src/quad/geometry.ts";
 import { coverCorner } from "../src/quad/model.ts";
 import { type SearchResult, searchQuad } from "../src/quad/search.ts";
 import { type Expectation, verdictTable, verify } from "../src/cli/readers.ts";
@@ -37,7 +38,7 @@ for (let version = minVersion; version <= maxVersion; version++) {
   let best: { len: number; r: Extract<SearchResult, { ok: true }> } | undefined;
   for (let len = 1; len <= 40; len++) {
     const t0 = performance.now();
-    const r = searchQuad({ version, contents: contentsOf(len), errorPolicy: "max" });
+    const r = searchQuad({ version, contents: contentsOf(len), errorPolicy: "max", cover: { size: MIN_COVER_SIZE, fill: "white" } });
     const ms = Math.round(performance.now() - t0);
     if (!r.ok) {
       summary.push(`| ${version} | ${best?.len ?? 0} | ${len} | ${r.assignmentsTried} | ${ms} |`);
@@ -50,7 +51,7 @@ for (let version = minVersion; version <= maxVersion; version++) {
   for (let k = 0; k < 4; k++) {
     const f = best.r.frames[k];
     const file = join(out, `quad-v${version}-cover-${COVERED_CORNER_NAMES[k]}.png`);
-    await Bun.write(file, encodePng(rasterize(coverCorner(best.r.matrix, k))));
+    await Bun.write(file, encodePng(rasterize(coverCorner(best.r.matrix, k, MIN_COVER_SIZE))));
     expectations.push({ file, label: `quad v${version} cover ${COVERED_CORNER_NAMES[k]} ${f?.ec}/mask ${f?.mask}/${f?.errorCodewords.length} planned errors/info mismatches ${best.r.infoMismatches[k]}`, expected: contents[k] ?? "" });
   }
 }

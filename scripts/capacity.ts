@@ -5,9 +5,14 @@
 //   configs: cover max shared tail-0 pressure-0 tail-8 margin-1 margin-2 margin-3 format-near version-near unequal
 
 import { type CapacityOptions, type CapacityResult, maxEqualLength, maxTotalLength } from "../src/quad/capacity.ts";
+import { MIN_COVER_SIZE } from "../src/quad/geometry.ts";
+import type { CoverModel } from "../src/quad/model.ts";
+
+/** These measurements cover the finder square only and read it as white (docs/findings/2026-11-27-cover-size.md has the finger-sized cover). */
+const cover: CoverModel = { size: MIN_COVER_SIZE, fill: "white" };
 
 const version = Number(process.argv[2]);
-const CONFIGS: Record<string, CapacityOptions> = {
+const BASE: Record<string, CapacityOptions> = {
   cover: { errorPolicy: "cover", sharedEc: true },
   max: { errorPolicy: "max" },
   shared: { errorPolicy: "max", sharedEc: true },
@@ -20,11 +25,12 @@ const CONFIGS: Record<string, CapacityOptions> = {
   "format-near": { errorPolicy: "max", info: { format: ["near", "near"], version: ["free", "near"] } },
   "version-near": { errorPolicy: "max", info: { format: ["exact", "near"], version: ["near", "near"] } },
 };
+const CONFIGS: Record<string, CapacityOptions> = Object.fromEntries(Object.entries(BASE).map(([k, o]) => [k, { ...o, cover }]));
 
 const describe = (r: CapacityResult): string => r.result?.frames.map((f) => `${f.ec}${f.mask}/E${f.errorCodewords.length}`).join(" ") ?? "-";
 for (const name of process.argv.slice(3)) {
   const t0 = performance.now();
-  const r = name === "unequal" ? maxTotalLength(version, { errorPolicy: "max" }) : maxEqualLength(version, CONFIGS[name] ?? { errorPolicy: "max" });
+  const r = name === "unequal" ? maxTotalLength(version, { errorPolicy: "max", cover }) : maxEqualLength(version, CONFIGS[name] ?? { errorPolicy: "max", cover });
   if (name !== "unequal" && CONFIGS[name] === undefined) throw new Error(`unknown config ${name}`);
   const total = r.lengths.reduce((a, b) => a + b, 0);
   console.log(`| ${version} | ${name} | ${r.lengths.join("+")} = ${total} | ${describe(r)} | ${r.result?.repairRounds ?? "-"} | ${Math.round((performance.now() - t0) / 1000)} s |`);

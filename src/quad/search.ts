@@ -9,17 +9,17 @@
 
 import { blockDataOffsets, type StreamSlot, streamSlots } from "../qr/codewords.ts";
 import type { Matrix } from "../qr/encode.ts";
-import { autoSegment, contentBits, type Segment } from "../qr/segments.ts";
+import { contentBits, optimalSegments, type Segment } from "../qr/segments.ts";
 import { blockLayout, EC_LEVELS, type EcLevel } from "../qr/tables.ts";
-import { FRAME_COUNT, inCover, quadGeometry } from "./geometry.ts";
+import { defaultCoverSize, FRAME_COUNT, inCover, quadGeometry } from "./geometry.ts";
 import type { Gf2System } from "./gf2.ts";
-import { DEFAULT_INFO_COPIES, type FrameConfig, frameView, type InfoCopies, type InfoEquations, type Labeled, NEAR_COPY_MISMATCHES, QuadModel, wrongInfoCopies } from "./model.ts";
+import { type CoverModel, DEFAULT_INFO_COPIES, type FrameConfig, frameView, type InfoCopies, type InfoEquations, type Labeled, NEAR_COPY_MISMATCHES, QuadModel, wrongInfoCopies } from "./model.ts";
 
 /**
  * Which codewords a frame lets Reed-Solomon correct instead of satisfying them exactly.
- * - none: every codeword must read exactly (the error-free formulation)
- * - cover: the codewords with bits under the covered corner (those carrying content first), as far as the block
- *   capacity allows; every other codeword reads exactly
+ * - none: every codeword must read exactly (the error-free formulation; never holds with the "any" cover fill)
+ * - cover: the codewords with bits under the covered corner (all of them with the "any" fill, those carrying
+ *   content first with "white"), as far as the block capacity allows; every other codeword reads exactly
  * - max: up to the block capacity minus the margin, chosen by ErrorOrder, then improved by the repair step
  */
 export type ErrorPolicy = "none" | "cover" | "max";
@@ -42,6 +42,8 @@ export type SearchOptions = {
   errorOrder?: ErrorOrder;
   /** Codewords per block kept out of E under max (reader margin for printing and camera noise). */
   margin?: number;
+  /** The covered corner (default: defaultCoverSize(version), fill any). */
+  cover?: CoverModel;
   info?: InfoCopies;
   /** Repair rounds per assignment under max (0 keeps the greedy E). */
   repairRounds?: number;
@@ -63,6 +65,7 @@ export type SearchResult =
   | {
       ok: true;
       matrix: Matrix;
+      cover: CoverModel;
       frames: FrameChoice[];
       rank: number;
       nVars: number;
@@ -73,14 +76,25 @@ export type SearchResult =
     }
   | { ok: false; reason: string; assignmentsTried: number; conflicts: Map<string, number> };
 
-/** Codewords of the version / EC level that have at least one bit under the frame's covered corner. */
-export function coverCodewords(version: number): number[] {
-  const { size, layout } = quadGeometry(version);
+/** Stream codewords of the version that have at least one bit under the frame's covered corner. */
+export function coverCodewords(version: number, coverSize: number): number[] {
+  const { size, layout } = quadGeometry(version, coverSize);
   const set = new Set<number>();
   layout.bitCell.forEach((cell, b) => {
-    if (inCover(size, Math.floor(cell / size), cell % size)) set.add(b >>> 3);
+    if (inCover(size, coverSize, Math.floor(cell / size), cell % size)) set.add(b >>> 3);
   });
   return [...set].sort((a, b) => a - b);
+}
+
+/** Largest number of covered codewords in one block of the EC level. */
+export function coveredPerBlock(version: number, ec: EcLevel, coverSize: number): number {
+  const slots = streamSlots(blockLayout(version, ec));
+  const per = new Map<number, number>();
+  for (const i of coverCodewords(version, coverSize)) {
+    const b = slots[i]?.block ?? -1;
+    per.set(b, (per.get(b) ?? 0) + 1);
+  }
+  return Math.max(0, ...per.values());
 }
 
 /**
@@ -128,7 +142,7 @@ export function codewordPressure(model: QuadModel, k: number, ecOf: readonly EcL
     const i = b >>> 3;
     if (i >= total) return;
     const m = map?.[f] ?? 0;
-    if (inCover(size, Math.floor(f / size), f % size) || (fixed[m] ?? -1) !== -1) constant[i] = (constant[i] ?? 0) + 1;
+    if (model.covered(f) || (fixed[m] ?? -1) !== -1) constant[i] = (constant[i] ?? 0) + 1;
     else if (claimed[m] === 1) contested[i] = (contested[i] ?? 0) + 1;
   });
   return { constant, mismatched: model.constantMismatches(k, ec, mask, contents[k] ?? []), contested };
@@ -162,8 +176,10 @@ export function errorCodewordsFor(
   margin: number,
   pressure: CodewordPressure,
   order: ErrorOrder,
+  cover: CoverModel,
 ): { codewords: number[]; mandatory: number[] } | undefined {
-  if (policy === "none") return { codewords: [], mandatory: [] };
+  const covered = coverCodewords(version, cover.size);
+  if (policy === "none") return cover.fill === "any" && covered.length > 0 ? undefined : { codewords: [], mandatory: [] };
   const bl = blockLayout(version, ec);
   const slots = streamSlots(bl);
   const offsets = blockDataOffsets(bl);
@@ -178,16 +194,17 @@ export function errorCodewordsFor(
     return true;
   };
   const content = (i: number): boolean => carriesContent(slots[i], offsets, contentLength);
-  const cover = coverCodewords(version).filter((i) => i < slots.length);
+  // With the "any" fill every covered codeword must be corrected; with "white" only those whose content disagrees.
+  if (cover.fill === "any") for (const i of covered) if (!take(i)) return undefined;
   if (policy === "cover") {
-    for (const i of cover.filter(content)) if (!take(i)) return undefined;
+    for (const i of covered.filter(content)) if (!chosen.includes(i) && !take(i)) return undefined;
     const mandatory = chosen.slice();
-    for (const i of cover) take(i);
+    for (const i of covered) take(i);
     return { codewords: chosen, mandatory };
   }
   const all = slots.map((_, i) => i);
   const hit = (i: number): number => (pressure.constant[i] ?? 0) + (pressure.contested[i] ?? 0);
-  for (const i of all.filter((i) => (pressure.mismatched[i] ?? 0) > 0)) if (!take(i)) return undefined;
+  for (const i of all.filter((i) => (pressure.mismatched[i] ?? 0) > 0)) if (!chosen.includes(i) && !take(i)) return undefined;
   const mandatory = chosen.slice();
   const ecFromEnd = all.filter((i) => slots[i]?.kind === "ec").reverse();
   if (order === "tail") {
@@ -372,15 +389,29 @@ export function searchQuad(opts: SearchOptions): SearchResult {
   const order = opts.errorOrder ?? "pressure";
   const repairRounds = opts.errorPolicy === "max" ? (opts.repairRounds ?? 8) : 0;
   const masks = opts.masks ?? [0, 1, 2, 3, 4, 5, 6, 7];
-  const segments = opts.contents.map((c) => [autoSegment(c)]);
+  const segments = opts.contents.map((c) => optimalSegments(c, opts.version));
+  const cover = opts.cover ?? { size: defaultCoverSize(opts.version), fill: "any" };
+  const conflicts = new Map<string, number>();
+  // An EC level whose blocks cannot correct every covered codeword (any fill) has no solution at all.
+  const coverFits = (ec: EcLevel): boolean => cover.fill !== "any" || coveredPerBlock(opts.version, ec, cover.size) <= Math.floor(blockLayout(opts.version, ec).ecPerBlock / 2) - margin;
   // Cheapest EC level first: fewest equations left on M per frame.
   const ecLevels = [...(opts.ecLevels ?? EC_LEVELS)]
     .filter((ec) => segments.every((s) => contentBits(s, opts.version, blockLayout(opts.version, ec).totalData * 8) !== undefined))
+    .filter((ec) => coverFits(ec) || (conflicts.set(`${ec}: covered codewords over block capacity`, 1), false))
     .sort((a, b) => ecEquationCount(opts.version, a, margin) - ecEquationCount(opts.version, b, margin));
-  const conflicts = new Map<string, number>();
-  if (ecLevels.length === 0) return { ok: false, reason: "content too long for every EC level", assignmentsTried: 0, conflicts };
+  if (ecLevels.length === 0) return { ok: false, reason: conflicts.size > 0 ? "covered codewords exceed the correction capacity of every EC level" : "content too long for every EC level", assignmentsTried: 0, conflicts };
+  // Counting bound per level, before any elimination: one frame at this level and three at the cheapest leave
+  // their EC equations and content bits on M's free cells. A level beyond it cannot be used by any frame; dropping
+  // it also keeps its error-codeword variables out of the system (the high levels have the most).
+  const geo = quadGeometry(opts.version, cover.size);
+  const freeCells = geo.fixed.reduce((n, x) => n + (x === -1 ? 1 : 0), 0);
+  const contentTotal = segments.reduce((n, s) => n + (contentBits(s, opts.version, Number.MAX_SAFE_INTEGER)?.length ?? 0), 0);
+  const cheapest = ecLevels[0] ?? "L";
+  const usable = ecLevels.filter((ec) => ecEquationCount(opts.version, ec, margin) + (FRAME_COUNT - 1) * ecEquationCount(opts.version, cheapest, margin) + contentTotal <= freeCells + COUNT_SLACK);
+  if (usable.length === 0) return { ok: false, reason: "over the counting bound at every EC level", assignmentsTried: 0, conflicts };
+  ecLevels.splice(0, ecLevels.length, ...usable);
   const budget = Math.max(0, ...ecLevels.map((ec) => blockLayout(opts.version, ec).dataPerBlock.length * Math.floor(blockLayout(opts.version, ec).ecPerBlock / 2)));
-  const model = new QuadModel(opts.version, { info: opts.info ?? DEFAULT_INFO_COPIES, errorCodewordBudget: budget });
+  const model = new QuadModel(opts.version, { info: opts.info ?? DEFAULT_INFO_COPIES, cover, errorCodewordBudget: budget });
 
   const infos = infoAssignments(model, ecLevels, masks, opts.sharedEc ?? false, opts.maxAssignments ?? 16, conflicts);
   infos.sort((a, b) => cost(a) - cost(b));
@@ -396,7 +427,7 @@ export function searchQuad(opts: SearchOptions): SearchResult {
     const lengths = content.map((c) => c.length);
     const ecOf = sol.assignment.map((c) => c.ec);
     const pressure = sol.assignment.map((c, k) => codewordPressure(model, k, ecOf, c.mask, content));
-    const errors = sol.assignment.map((c, k) => errorCodewordsFor(opts.version, c.ec, lengths[k] ?? 0, opts.errorPolicy, margin, pressure[k] ?? { constant: [], mismatched: [], contested: [] }, order));
+    const errors = sol.assignment.map((c, k) => errorCodewordsFor(opts.version, c.ec, lengths[k] ?? 0, opts.errorPolicy, margin, pressure[k] ?? { constant: [], mismatched: [], contested: [] }, order, cover));
     if (errors.some((e) => e === undefined)) {
       conflicts.set("mandatory error codewords over block capacity", (conflicts.get("mandatory error codewords over block capacity") ?? 0) + 1);
       continue;
@@ -426,8 +457,8 @@ export function searchQuad(opts: SearchOptions): SearchResult {
         for (let s = 0; s < 16; s++) {
           const rand = mulberry32((opts.seed ?? 1) + s);
           const matrix = model.materialize(attempt.sys.solve(() => (rand() < 0.5 ? 0 : 1)));
-          if (frames.some((f, k) => wrongInfoCopies(frameView(matrix, k), f.ec, f.mask).length > 0)) continue;
-          return { ok: true, matrix, frames, rank: attempt.sys.rank, nVars: model.nVars, assignmentsTried: tried, repairRounds: round, infoMismatches: sol.mismatches };
+          if (frames.some((f, k) => wrongInfoCopies(frameView(matrix, k, cover.size), f.ec, f.mask).length > 0)) continue;
+          return { ok: true, matrix, cover, frames, rank: attempt.sys.rank, nVars: model.nVars, assignmentsTried: tried, repairRounds: round, infoMismatches: sol.mismatches };
         }
         conflicts.set("free info copy reads as a wrong word", (conflicts.get("free info copy reads as a wrong word") ?? 0) + 1);
         break;
