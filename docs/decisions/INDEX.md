@@ -16,3 +16,5 @@ Status は各 DR ファイルの `Status:` 行が正本。
 |---|---|---|
 | [DR-0001](DR-0001-cover-codewords-to-error-correction.md) | ✅ 実装済 | 隠した隅の codeword は誤り訂正に任せ、それ以外を方程式で満たす |
 | [DR-0002](DR-0002-second-format-copy-near.md) | ✅ 実装済 | format (version) 情報の 2 つ目の copy は 3 bit まで違ってよい |
+| [DR-0003](DR-0003-version-copy-0-free.md) | ✅ 実装済 | version 情報は copy 0 を自由、copy 1 を 3 bit まで違ってよいにする |
+| [DR-0004](DR-0004-error-codewords-by-repair.md) | ✅ 実装済 | 誤りを置く codeword は、矛盾した行から直す (repair) |

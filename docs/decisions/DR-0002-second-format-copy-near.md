@@ -9,14 +9,15 @@
 
 ## Decision
 
-1 つ目の copy (frame の左上 finder の周り) は厳密に描く。2 つ目の copy は「3 bit まで違ってよい」柔らかい方程式にする (`--second-copy near`)。BCH(15,5) の最小距離は 7、version 情報の BCH(18,6) は 8 なので、3 bit 違いの copy は自分の語にだけ復号され、他の語とは取り違えない。
+1 つ目の copy (frame の左上 finder の周り) は厳密に描く。2 つ目の copy は「3 bit まで違ってよい」柔らかい方程式にする (`--format-copies exact,near`、既定)。BCH(15,5) の最小距離は 7、version 情報の BCH(18,6) は 8 なので、3 bit 違いの copy は自分の語にだけ復号され、他の語とは取り違えない。
 
-探索では全 frame の固い方程式を入れた後に柔らかい方程式を入れ、矛盾した行を落とす (語ごとに 3 本まで)。矛盾は方程式を足しても消えないので、途中の frame でも数え、超えた枝を切る。
+探索では (EC, mask) の組を選ぶ段階で、全 frame の固い info 行の後に柔らかい行を入れ、矛盾した行を落とす (copy ごとに 3 本まで)。矛盾は方程式を足しても消えないので、途中の frame でも数え、超えた枝を切る。内容と EC の行はその後に入れる。
 
 ## Alternatives Considered
 
 - 2 つとも厳密 (`exact`): version 1-6 でほぼ解が無いので不採用
 - 2 つ目を自由 (`free`): zbar・OpenCV が読めない frame が出るので不採用 (比較用に残す)
+- 1 つ目も near (`near,near`): zxing-cpp が、2 つの copy にそれぞれ 3 bit の誤りがある標準 QR (version 9-L、10-M) を読めない (findings 2026-11-27-stage3-4-capacity)。容量も増えない
 
 ## Consequences
 
@@ -26,4 +27,5 @@
 ## 関連
 
 - DR-0001
+- DR-0003 (version 情報の copy)
 - docs/findings/2026-11-27-stage1-2-reader-matrix.md
