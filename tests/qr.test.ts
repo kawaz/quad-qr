@@ -7,7 +7,7 @@ import { formatBits, versionBits } from "../src/qr/info.ts";
 import { layoutFor } from "../src/qr/layout.ts";
 import { rsEncode } from "../src/qr/rs.ts";
 import { blockLayout, MAX_VERSION, MIN_VERSION } from "../src/qr/tables.ts";
-import { rsDecode } from "../scripts/lib/decode.ts";
+import { rsDecode } from "./decode.ts";
 
 describe("format and version information", () => {
   // ISO/IEC 18004 Annex C example values: (L, mask 0) -> 111011111000100, version 7 -> 000111110010010100.

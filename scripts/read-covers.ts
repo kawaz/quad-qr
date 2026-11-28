@@ -8,7 +8,7 @@
 import { mkdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import * as v from "valibot";
-import { CORNERS } from "../src/api/generate.ts";
+import { CORNERS } from "../src/generate.ts";
 import type { Matrix } from "../src/qr/layout.ts";
 import { type CoverStyle, COVER_STYLES, encodePng, paintCover, rasterize } from "./lib/png.ts";
 import { READER_NAMES, verify } from "./lib/readers.ts";

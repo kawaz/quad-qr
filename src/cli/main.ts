@@ -4,9 +4,9 @@
 // the requested output.
 
 import * as v from "valibot";
-import { CORNERS, generate } from "../api/generate.ts";
+import { CORNERS, generate } from "../generate.ts";
 import type { Matrix } from "../qr/layout.ts";
-import { toSvg } from "../render/svg.ts";
+import { toSvg } from "../render.ts";
 import { toText } from "../render/text.ts";
 import { COMMANDS, completionZsh, FORMATS, helpText, type ParsedArgs, parseArgs } from "./spec.ts";
 

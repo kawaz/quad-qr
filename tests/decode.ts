@@ -2,13 +2,13 @@
 // it has located the finders (format information, unmasking, deinterleaving, Reed-Solomon correction, the byte
 // segment). It reads the symbols this tool makes (EC level L, one byte segment) and refuses anything else.
 
-import type { BlockLayout } from "../../src/qr/tables.ts";
-import { streamSlots } from "../../src/qr/codewords.ts";
-import { gfDiv, gfExp, gfMul } from "../../src/qr/gf256.ts";
-import { EC_INDICATORS, formatBits } from "../../src/qr/info.ts";
-import { layoutFor, type Matrix } from "../../src/qr/layout.ts";
-import { maskBit } from "../../src/qr/mask.ts";
-import { blockLayout, MAX_VERSION, MIN_VERSION } from "../../src/qr/tables.ts";
+import type { BlockLayout } from "../src/qr/tables.ts";
+import { streamSlots } from "../src/qr/codewords.ts";
+import { gfDiv, gfExp, gfMul } from "../src/qr/gf256.ts";
+import { EC_INDICATORS, formatBits } from "../src/qr/info.ts";
+import { layoutFor, type Matrix } from "../src/qr/layout.ts";
+import { maskBit } from "../src/qr/mask.ts";
+import { blockLayout, MAX_VERSION, MIN_VERSION } from "../src/qr/tables.ts";
 
 export type DecodeResult = { ok: true; text: string; mask: number; errorsPerBlock: number[] } | { ok: false; reason: string };
 

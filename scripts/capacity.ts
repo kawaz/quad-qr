@@ -2,7 +2,7 @@
 // running generate on probe contents (docs/findings/2026-11-27-diet-readers.md).
 // Usage: bun scripts/capacity.ts
 
-import { generate } from "../src/api/generate.ts";
+import { generate } from "../src/generate.ts";
 import { MAX_VERSION, MIN_VERSION } from "../src/qr/tables.ts";
 
 /** Lower-case URL-like probe of frame k: byte mode, different on every corner. */

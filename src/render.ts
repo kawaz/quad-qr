@@ -4,7 +4,7 @@
 // a white background, drawn with shape-rendering="crispEdges": scaling never blurs a module boundary or opens a
 // hairline between neighbouring modules.
 
-import type { Matrix } from "../qr/layout.ts";
+import type { Matrix } from "./qr/layout.ts";
 
 /** Light border around the symbol, in modules (the minimum readers expect). */
 const QUIET_ZONE = 4;

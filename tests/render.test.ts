@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { inflateSync } from "node:zlib";
 import type { Matrix } from "../src/qr/layout.ts";
 import { COVER_OFFSETS } from "../src/quad/geometry.ts";
-import { toSvg } from "../src/render/svg.ts";
+import { toSvg } from "../src/render.ts";
 import { toText } from "../src/render/text.ts";
 import { encodePng, paintCover, rasterize } from "../scripts/lib/png.ts";
 

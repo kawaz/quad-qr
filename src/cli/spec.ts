@@ -1,7 +1,7 @@
 // The command table of the CLI and everything derived from it: argument parsing, --help text and the zsh
 // completion. Keeping the three on one table is what keeps them in step.
 
-import { DEFAULT_VERSION, VERSION_RANGE } from "../api/generate.ts";
+import { DEFAULT_VERSION, VERSION_RANGE } from "../generate.ts";
 
 /** text: Unicode half blocks; svg: an image; json: a document describing the result (matrix rows as 0/1). */
 export const FORMATS = ["text", "svg", "json"] as const;

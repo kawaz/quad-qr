@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { CORNERS, DEFAULT_VERSION, generate } from "../src/index.ts";
 import { frameView } from "../src/quad/model.ts";
-import { decodeMatrix } from "../scripts/lib/decode.ts";
+import { decodeMatrix } from "./decode.ts";
 
 /** Content each frame decodes to with the fingertip painted dark (frame k = CORNERS[k] covered). */
 function readCorners(matrix: Parameters<typeof frameView>[0]): string[] {
@@ -85,7 +85,7 @@ describe("layers", () => {
   // The core (QR parts, quad model and search) depends on nothing above it, and src/ never reaches the measurement
   // tools in scripts/.
   test("the core does not import the library, renderers or CLI; src does not import scripts", () => {
-    expect([...reachable("src/quad/search.ts")].filter((f) => /^src\/(api|render|cli)\//.test(f))).toEqual([]);
+    expect([...reachable("src/quad/search.ts")].filter((f) => /^src\/(generate\.ts|render|cli\/)/.test(f))).toEqual([]);
     expect([...reachable("src/cli/main.ts")].filter((f) => f.startsWith("scripts/"))).toEqual([]);
   });
 });

@@ -8,7 +8,7 @@ import { COVER_OFFSETS, COVERED_CORNER_NAMES, frameToM, quadGeometry } from "../
 import { flipBit, Gf2System } from "../src/quad/gf2.ts";
 import { frameView, QuadModel } from "../src/quad/model.ts";
 import { coveredCodewords, MIN_MARGIN, searchQuad } from "../src/quad/search.ts";
-import { decodeMatrix } from "../scripts/lib/decode.ts";
+import { decodeMatrix } from "./decode.ts";
 
 const VERSIONS = Array.from({ length: MAX_VERSION - MIN_VERSION + 1 }, (_, i) => i + MIN_VERSION);
 const SITES = ["https://claude.ai", "https://openai.com", "https://gemini.google.com", "https://x.com"];

@@ -2,10 +2,10 @@
 // (docs/decisions/DR-0010-interface.md).
 
 import * as v from "valibot";
-import type { Matrix } from "../qr/layout.ts";
-import { MAX_VERSION, MIN_VERSION } from "../qr/tables.ts";
-import { COVERED_CORNER_NAMES, type CoveredCorner } from "../quad/geometry.ts";
-import { MIN_MARGIN, searchQuad } from "../quad/search.ts";
+import type { Matrix } from "./qr/layout.ts";
+import { MAX_VERSION, MIN_VERSION } from "./qr/tables.ts";
+import { COVERED_CORNER_NAMES, type CoveredCorner } from "./quad/geometry.ts";
+import { MIN_MARGIN, searchQuad } from "./quad/search.ts";
 
 /** A corner of the symbol; the content of a corner is what a reader shows while that corner is covered. */
 export type Corner = CoveredCorner;
