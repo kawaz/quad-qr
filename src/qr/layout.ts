@@ -1,6 +1,6 @@
 // Cell roles, data placement order, format/version BCH words, and data mask patterns (ISO/IEC 18004).
 
-import { alignmentPositions, blockLayout, symbolSize } from "./tables.ts";
+import { alignmentPositions, blockLayout, symbolSize } from "./tables.js";
 
 export const Role = {
   finder: 1, // finder pattern and its separator

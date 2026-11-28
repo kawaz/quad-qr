@@ -8,11 +8,11 @@
 // 2. Fill remaining per-block error budget (floor(ecPerBlock / 2) - margin) with tail EC codewords.
 // 3. Solve the remaining EC parity equations once over GF(2), then materialize (avoiding false version copy 0 on v7-9).
 
-import { bitOf, formatBitsL, layoutFor, maskBit, versionBits } from "../qr/layout.ts";
-import { parityMatrix } from "../qr/rs.ts";
-import { blockLayout, byteContentBits, type Matrix, streamSlots } from "../qr/tables.ts";
-import { FRAME_COUNT, frameView, quadGeometry } from "./geometry.ts";
-import { flipBit, Gf2System } from "./gf2.ts";
+import { bitOf, formatBitsL, layoutFor, maskBit, versionBits } from "../qr/layout.js";
+import { parityMatrix } from "../qr/rs.js";
+import { blockLayout, byteContentBits, type Matrix, streamSlots } from "../qr/tables.js";
+import { FRAME_COUNT, frameView, quadGeometry } from "./geometry.js";
+import { flipBit, Gf2System } from "./gf2.js";
 
 /** Free error-correction codewords per block kept for camera noise and finger offset. */
 export const TARGET_MARGIN = 3;

@@ -1,7 +1,7 @@
 // Pure matrix renderers: SVG (crisp whole-module rectangles) and terminal text (Unicode half blocks).
 
 import * as v from "valibot";
-import type { Matrix } from "./qr/tables.ts";
+import type { Matrix } from "./qr/tables.js";
 
 const count = (name: string, min: number, fallback: number) => {
   const message = `${name} must be an integer of at least ${min}`;

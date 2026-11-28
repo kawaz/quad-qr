@@ -1,9 +1,9 @@
 // Public generation API: cyclic corner assignment, automatic QR version selection, and typed Result failures.
 
 import * as v from "valibot";
-import { type Matrix, MAX_QR_VERSION, MIN_QR_VERSION, SUPPORTED_QR_VERSIONS } from "./qr/tables.ts";
-import { type Corner, CORNERS, coverCorner } from "./quad/geometry.ts";
-import { solveQuad, TARGET_MARGIN } from "./quad/solve.ts";
+import { type Matrix, MAX_QR_VERSION, MIN_QR_VERSION, SUPPORTED_QR_VERSIONS } from "./qr/tables.js";
+import { type Corner, CORNERS, coverCorner } from "./quad/geometry.js";
+import { solveQuad, TARGET_MARGIN } from "./quad/solve.js";
 
 function byCorner<T>(f: (corner: Corner, index: number) => T): Record<Corner, T> {
   return {

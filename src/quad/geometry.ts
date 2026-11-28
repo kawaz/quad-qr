@@ -4,8 +4,8 @@
 // disc, a reader sees three finders and decodes frame k as a standard QR symbol.
 // Covered corner order: 0 = bottom-right, 1 = top-right, 2 = top-left, 3 = bottom-left.
 
-import { type Layout, layoutFor, Role } from "../qr/layout.ts";
-import type { Matrix } from "../qr/tables.ts";
+import { type Layout, layoutFor, Role } from "../qr/layout.js";
+import type { Matrix } from "../qr/tables.js";
 
 export const CORNERS = ["bottom-right", "top-right", "top-left", "bottom-left"] as const;
 export type Corner = (typeof CORNERS)[number];

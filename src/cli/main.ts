@@ -4,7 +4,7 @@
 
 import * as v from "valibot";
 import pkg from "../../package.json" with { type: "json" };
-import { CORNERS, generate, type Matrix, SUPPORTED_QR_VERSIONS, toSvg, toText } from "../index.ts";
+import { CORNERS, generate, type Matrix, SUPPORTED_QR_VERSIONS, toSvg, toText } from "../index.js";
 
 const FORMATS = ["text", "svg", "json"] as const;
 const FormatSchema = v.picklist(FORMATS, `--format must be one of ${FORMATS.join(", ")}`);

@@ -242,7 +242,8 @@ describe("layer purity", () => {
       const text = readFileSync(join(root, f), "utf8");
       for (const [, spec] of text.matchAll(/^(?:import|export)[^;]*?from "([^"]+)"/gm)) {
         if (spec === undefined) continue;
-        todo.push(spec.startsWith(".") ? relative(root, join(root, dirname(f), spec)) : spec);
+        // src names its own modules by the emitted .js file; the source beside it is the .ts file.
+        todo.push(spec.startsWith(".") ? relative(root, join(root, dirname(f), spec.replace(/\.js$/, ".ts"))) : spec);
       }
     }
     return seen;
@@ -253,5 +254,19 @@ describe("layer purity", () => {
     const external = [...reachable("src/index.ts")].filter((f) => !f.startsWith("src/"));
     expect(external.sort()).toEqual(Object.keys(pkg.dependencies).sort());
     expect(external).toEqual(["valibot"]);
+  });
+
+  // tsc keeps import specifiers as written in the emitted .d.ts, so a ".ts" specifier would leave the published types
+  // pointing at files that are not in the package.
+  test("src imports its own modules by .js specifiers (the files in dist/)", () => {
+    const sources = [...new Bun.Glob("src/**/*.ts").scanSync(root)];
+    expect(sources.length).toBeGreaterThan(0);
+    const offending = sources.flatMap((f) =>
+      [...readFileSync(join(root, f), "utf8").matchAll(/^(?:import|export)[^;]*?from "(\.[^"]+)"/gm)]
+        .map(([, spec]) => spec ?? "")
+        .filter((spec) => !spec.endsWith(".js") && !spec.endsWith(".json"))
+        .map((spec) => `${f}: ${spec}`),
+    );
+    expect(offending).toEqual([]);
   });
 });
