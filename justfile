@@ -22,11 +22,9 @@ check:
     bunx tsc -p .
     bunx oxlint src tests scripts
 
-# generate the four-site example as JSON into DIR and read it with every reader under a painted fingertip
-example dir="tmp.local/example":
-    mkdir -p {{dir}}
-    bun src/cli/main.ts generate https://claude.ai https://openai.com https://gemini.google.com https://x.com --format json > {{dir}}/sites.json
-    bun scripts/read-covers.ts {{dir}} {{dir}}/sites.json
+# generate the four-site example and read it with every reader under a painted fingertip
+example:
+    bun scripts/verify.ts
 
 # ---------- gates (used by `just push`; rarely invoked directly) ----------
 

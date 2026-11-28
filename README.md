@@ -2,18 +2,23 @@
 
 > English | [日本語](./README-ja.md)
 
-A generator for QR codes with finder patterns in all four corners. Covering one corner's finder with a fingertip changes the orientation a reader detects, so each covered corner reads as a different content. Made for play: short URLs such as `https://claude.ai` / `https://openai.com` / `https://gemini.google.com` / `https://x.com`, one per corner, read with a phone camera.
+A generator for QR codes with finder patterns at all four corners. Covering one corner with a fingertip changes the orientation a phone camera detects, so each covered corner reads as a different content.
 
-**Status**: the generator works; the symbols are read with zxing-cpp, zbar and OpenCV (Aruco and classic) with the fingertip imitated as a painted disc, also with the finger 0.5-1 module off the finder. Phone cameras are not checked yet. Measurements: [docs/findings/2026-11-27-diet-readers.md](docs/findings/2026-11-27-diet-readers.md) (Japanese); decisions: [docs/decisions/](docs/decisions/INDEX.md).
+Built for short everyday strings such as `https://claude.ai`, `https://openai.com`, `https://gemini.google.com`, and `https://x.com` (normal case, with scheme). Pure TypeScript; the only runtime dependency is [valibot](https://valibot.dev/) for checking inputs.
 
 ## CLI
 
 ```sh
-bun src/cli/main.ts generate https://claude.ai https://openai.com https://gemini.google.com https://x.com              # print the symbol in the terminal
-bun src/cli/main.ts generate https://claude.ai https://openai.com --format svg > quad.svg
+quad-qr [--version] [--qr-version N] [--format text|svg|json] [--help] [--] TEXT...
 ```
 
-`generate` takes 1-4 contents and gives them to the covered corners bottom-right, top-right, top-left, bottom-left in this order, repeating. A corner's content is what a reader shows while that corner is covered.
+```sh
+bun src/cli/main.ts https://claude.ai https://openai.com https://gemini.google.com https://x.com
+bun src/cli/main.ts --format svg https://claude.ai https://openai.com https://gemini.google.com https://x.com > quad.svg
+bun src/cli/main.ts --qr-version 9 https://x.com
+```
+
+Pass 1–4 contents; they are assigned cyclically to the covered corners `bottom-right`, `top-right`, `top-left`, `bottom-left`:
 
 | contents | bottom-right | top-right | top-left | bottom-left |
 |---|---|---|---|---|
@@ -22,36 +27,46 @@ bun src/cli/main.ts generate https://claude.ai https://openai.com --format svg >
 | `A B C` | A | B | C | A |
 | `A B C D` | A | B | C | D |
 
-- Contents are stored as they are (byte mode), up to about 29 bytes each
-- `--format text|svg|json` (default `text`: Unicode half blocks; `--invert` for a dark terminal). `json` describes the result (version, margin, matrix as rows of 0/1, the content of each corner)
-- `--version N` (5-9, default 9). A lower version has larger modules and carries less (version 5: 13 bytes per corner)
-- The version, the margin (correction capacity per block left over for a finger off the finder and for camera noise, at least 2) and the content of each corner go to standard error
+Options:
 
-`bun src/cli/main.ts --help` lists the commands and options; `bun src/cli/main.ts completion zsh` prints the zsh completion.
+- `--version`: show the quad-qr version
+- `--qr-version N`: fix the QR version (`5`–`9`); fails if the contents do not fit it instead of picking a larger one
+- `--format FORMAT`: one of `text` (default; Unicode half blocks for a light background), `svg` (8 px per module), `json` (`qrVersion`, `margin`, `mask`, `size`, `0`/`1` rows of the matrix, and the content of each corner)
+- `--help`: show the usage
+
+By default the QR version (`5`–`9`) is chosen automatically: the smallest that keeps the full reader margin, so short contents get larger modules. Output goes to `stdout` with a 4-module quiet zone; redirect it to save a file. QR version, margin, mask, and each corner's content go to `stderr`. Invalid arguments exit with status `2` and a message on `stderr`.
 
 ## Library
 
 ```ts
 import { generate, toSvg, toText } from "quad-qr";
 
-const r = generate(["https://claude.ai", "https://openai.com", "https://gemini.google.com", "https://x.com"]);
-if (!r.ok) throw new Error(r.error.message); // kind: invalid-contents | invalid-option | no-symbol
-const { version, margin, matrix, corners } = r.value; // corners["top-right"] === "https://openai.com"
-const svg = toSvg(matrix); // quiet zone included, crisp module edges
-process.stdout.write(toText(matrix, { invert: false }));
+const r = generate([
+  "https://claude.ai",
+  "https://openai.com",
+  "https://gemini.google.com",
+  "https://x.com",
+]);
+if (!r.ok) throw new Error(r.error.message);
+
+const svg = toSvg(r.value.matrix);
+process.stdout.write(toText(r.value.corners["top-right"].covered));
 ```
 
-- `generate(contents, { version? })`: 1-4 strings (the same rule as the CLI). Returns a `Result` and never throws
-- `toText(matrix, { invert? })`, `toSvg(matrix)`: pure functions
-- `CORNERS` (the assignment order), `DEFAULT_VERSION`
+- `generate(contents, { qrVersion? })`: takes 1–4 strings (assigned cyclically) or an object with exactly the four corner keys. `qrVersion` (an integer `5`–`9`) fixes the QR version; when omitted, the smallest QR version that keeps the full reader margin is picked. Returns `{ ok: true, value }`, or `{ ok: false, error }` with `error.kind` `too-long` when the contents do not fit (any QR version, or the fixed one) and a message saying what to do. Malformed contents throw `TypeError` and invalid options throw `RangeError` (caller bugs, like the renderers' options).
+- `value` has `qrVersion`, `margin`, `mask`, `matrix`, and `corners[corner]` = `{ content, covered }`, where `covered` is the matrix with that corner's finder painted white.
+- `toSvg(matrix, { scale?, quietZone? })` (default 8 px per module, quiet zone 4 modules) and `toText(matrix, { quietZone? })` (default 4): pure renderers. Options that are not integers in range (`scale` at least 1, `quietZone` at least 0) or unknown keys throw `RangeError`.
+- `CORNERS` (the corner names in assignment order) and `SUPPORTED_QR_VERSIONS` (`[5, 6, 7, 8, 9]`).
 
-The library depends on valibot only. The layers are described in [docs/STRUCTURE.md](docs/STRUCTURE.md) (Japanese).
+## How it is built
+
+Each corner hides a closed disc of diameter `1.3 × 7√2` (about 12.9 modules, 95 modules at every QR version) centred on its finder, and every codeword the disc touches is left to Reed-Solomon error correction. Contents are UTF-8 byte mode at EC level `L` with one mask shared by the four frames, and the generator aims to keep 3 free error-correction codewords per block. The reasons for these choices are in [docs/DESIGN.md](docs/DESIGN.md); the file layout is in [docs/STRUCTURE.md](docs/STRUCTURE.md).
 
 ## Development
 
-- `just test`, `just check` (tsc + oxlint), `just example` (the four sites, read under a painted fingertip)
-- Measurements: `bun scripts/read-covers.ts OUT SYMBOL.json...` (each reader x paint x finger offset, on `generate --format json` output), `bun scripts/capacity.ts` (bytes per corner per version)
-- Readers used by the measurements: `zxing-wasm` (dev dependency), `zbarimg` (`brew install zbar`), OpenCV (`uv run --script scripts/read_opencv.py`)
+- `just test`: run the unit tests (`bun test`)
+- `just check`: type-check (`tsc`) and lint (`oxlint`)
+- `bun scripts/verify.ts [TEXT...]`: rasterize covered PNGs in a temporary directory (several fingertip colours, offsets of 0 and 1 module) and read them with `zxing-cpp`, `zbarimg`, and OpenCV (`scripts/read_opencv.py`, run with `uv`)
 
 ## License
 

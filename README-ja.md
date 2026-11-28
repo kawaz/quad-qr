@@ -2,18 +2,23 @@
 
 > [English](./README.md) | 日本語
 
-4 隅すべてに位置検出パターン (finder) を置いた QR コードの生成ツール。どの隅の finder を指先で隠すかで読み取りの向きが変わり、隠した隅ごとに別の内容が読める。`https://claude.ai` / `https://openai.com` / `https://gemini.google.com` / `https://x.com` のような短い URL を隅ごとに出し分け、スマホのカメラで読んで遊ぶためのもの。
+4 隅すべてに位置検出パターン (finder) を置いた QR コードの生成ツール。どの隅の finder を指先で隠すかでスマホのカメラが検出する向きが変わり、隠した隅ごとに別の内容が読める。
 
-**状況**: 生成は動く。指先を塗った円で真似て、zxing-cpp・zbar・OpenCV (Aruco と classic) で読み、指が finder から 0.5-1 module ずれた場合も測った。スマホのカメラでは未確認。測定: [docs/findings/2026-11-27-diet-readers.md](docs/findings/2026-11-27-diet-readers.md)、判断: [docs/decisions/](docs/decisions/INDEX.md)。
+`https://claude.ai` / `https://openai.com` / `https://gemini.google.com` / `https://x.com` のような短い文字列 (スキーム付き、通常の大文字小文字) を想定している。TypeScript だけで書かれ、実行時の依存は入力の検査に使う [valibot](https://valibot.dev/) だけ。
 
 ## CLI
 
 ```sh
-bun src/cli/main.ts generate https://claude.ai https://openai.com https://gemini.google.com https://x.com              # 端末に表示
-bun src/cli/main.ts generate https://claude.ai https://openai.com --format svg > quad.svg
+quad-qr [--version] [--qr-version N] [--format text|svg|json] [--help] [--] TEXT...
 ```
 
-`generate` は内容を 1-4 個受け、隠す隅 右下・右上・左上・左下 の順に繰り返して割り当てる。隅の内容は、その隅を隠している間に読み取り器が出す内容。
+```sh
+bun src/cli/main.ts https://claude.ai https://openai.com https://gemini.google.com https://x.com
+bun src/cli/main.ts --format svg https://claude.ai https://openai.com https://gemini.google.com https://x.com > quad.svg
+bun src/cli/main.ts --qr-version 9 https://x.com
+```
+
+内容を 1-4 個渡すと、隠す隅 `bottom-right` (右下)・`top-right` (右上)・`top-left` (左上)・`bottom-left` (左下) の順に繰り返して割り当てる:
 
 | 内容 | 右下 | 右上 | 左上 | 左下 |
 |---|---|---|---|---|
@@ -22,37 +27,47 @@ bun src/cli/main.ts generate https://claude.ai https://openai.com --format svg >
 | `A B C` | A | B | C | A |
 | `A B C D` | A | B | C | D |
 
-- 内容はそのまま (byte モード) 入れる。1 つあたり 29 byte 程度まで
-- `--format text|svg|json` (既定 `text`: Unicode の半ブロック。黒地の端末では `--invert`)。`json` は結果の記述 (version、margin、0/1 の行の行列、隅ごとの内容)
-- `--version N` (5-9、既定 9)。低い version は module が大きく、入る量が少ない (version 5 は 13 byte/隅)
-- version、margin (指のずれとカメラの誤りのために残した block あたりの訂正の余裕、2 以上)、隅ごとの内容を標準エラーに出す
+オプション:
 
-`bun src/cli/main.ts --help` でコマンドと option、`bun src/cli/main.ts completion zsh` で zsh の補完。
+- `--version`: quad-qr の version を表示する
+- `--qr-version N`: QR の version (`5`-`9`) を固定する。内容が入りきらなければ、大きい version に変えずにエラーにする
+- `--format FORMAT`: `text` (既定。明るい背景向けの Unicode の半ブロック)、`svg` (1 module 8 px)、`json` (`qrVersion`、`margin`、`mask`、`size`、行列の `0`/`1` の行、隅ごとの内容) のどれか 1 つ
+- `--help`: 使い方を表示する
+
+QR の version (`5`-`9`) は既定では自動で選ぶ。読み取りの余裕 (margin) を保てる最小の version なので、短い内容ほど module が大きくなる。出力は 4 module の quiet zone 付きで標準出力に出す。ファイルに保存するときはリダイレクトする。QR の version、margin、mask、隅ごとの内容は標準エラーに出す。不正な引数は標準エラーにメッセージを出して終了コード `2` で終わる。
 
 ## ライブラリ
 
 ```ts
 import { generate, toSvg, toText } from "quad-qr";
 
-const r = generate(["https://claude.ai", "https://openai.com", "https://gemini.google.com", "https://x.com"]);
-if (!r.ok) throw new Error(r.error.message); // kind: invalid-contents | invalid-option | no-symbol
-const { version, margin, matrix, corners } = r.value; // corners["top-right"] === "https://openai.com"
-const svg = toSvg(matrix); // quiet zone 込み、module の境界がにじまない
-process.stdout.write(toText(matrix, { invert: false }));
+const r = generate([
+  "https://claude.ai",
+  "https://openai.com",
+  "https://gemini.google.com",
+  "https://x.com",
+]);
+if (!r.ok) throw new Error(r.error.message);
+
+const svg = toSvg(r.value.matrix);
+process.stdout.write(toText(r.value.corners["top-right"].covered));
 ```
 
-- `generate(contents, { version? })`: 1-4 個の文字列 (CLI と同じ規則)。`Result` を返し、例外を投げない
-- `toText(matrix, { invert? })`、`toSvg(matrix)`: 純粋関数
-- `CORNERS` (割り当ての順)、`DEFAULT_VERSION`
+- `generate(contents, { qrVersion? })`: 1-4 個の文字列 (繰り返して割り当てる) か、4 つの隅をちょうどキーに持つオブジェクトを受ける。`qrVersion` (`5`-`9` の整数) で QR の version を固定できる。省略すると読み取りの余裕を保てる最小の version を選ぶ。返り値は `{ ok: true, value }` か、内容が入りきらない (どの version にも、または指定した version に) ときの `{ ok: false, error }`。`error.kind` は `too-long` で、message は何をすればよいかを書いた短い文言。形の違う contents は `TypeError`、不正な option は `RangeError` を投げる (描画の option と同じく、呼び出し側の誤りとして扱う)
+- `value` は `qrVersion`、`margin`、`mask`、`matrix` と `corners[corner]` = `{ content, covered }` を持つ。`covered` はその隅の finder を白で塗った行列
+- `toSvg(matrix, { scale?, quietZone? })` (既定は 1 module 8 px、quiet zone 4 module) と `toText(matrix, { quietZone? })` (既定 4): 副作用のない描画関数。範囲内の整数でない option (`scale` は 1 以上、`quietZone` は 0 以上) や知らないキーには `RangeError` を投げる
+- `CORNERS` (割り当て順の隅の名前) と `SUPPORTED_QR_VERSIONS` (`[5, 6, 7, 8, 9]`)
 
-ライブラリの依存は valibot だけ。層の分け方は [docs/STRUCTURE.md](docs/STRUCTURE.md)。
+## 作り方
+
+各隅は finder の中心を中心とする直径 `1.3 × 7√2` (約 12.9 module、どの version でも 95 module) の円で隠れるものとし、円に触れる codeword はすべて Reed-Solomon の誤り訂正に任せる。内容は UTF-8 の byte モード、誤り訂正レベルは `L`、mask は 4 つの向きで共通の 1 つ。block ごとに誤り訂正の codeword を 3 個空けておくことを目標にする。これらを選んだ理由は [docs/DESIGN.md](docs/DESIGN.md)、ファイル構成は [docs/STRUCTURE.md](docs/STRUCTURE.md) にある。
 
 ## 開発
 
-- `just test`、`just check` (tsc + oxlint)、`just example` (4 サイトを生成し、指先を塗って読む)
-- 測定: `bun scripts/read-covers.ts OUT SYMBOL.json...` (`generate --format json` の出力を、読み取り器 x 塗り方 x 指のずれで読む)、`bun scripts/capacity.ts` (version ごとの byte/隅)
-- 測定が使う読み取り器: `zxing-wasm` (devDependencies)、`zbarimg` (`brew install zbar`)、OpenCV (`uv run --script scripts/read_opencv.py`)
+- `just test`: テストを実行する (`bun test`)
+- `just check`: 型検査 (`tsc`) と lint (`oxlint`)
+- `bun scripts/verify.ts [TEXT...]`: 隠した状態の PNG を一時ディレクトリに描き (指先の色を数種類、ずれ 0 と 1 module)、`zxing-cpp`・`zbarimg`・OpenCV (`scripts/read_opencv.py`、`uv` で実行) で読む
 
-## ライセンス
+## License
 
 MIT License, Yoshiaki Kawazu (@kawaz)

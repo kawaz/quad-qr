@@ -1,5 +1,4 @@
-// Cell roles of a standard QR symbol: function patterns, format / version information and the data placement order.
-// The quad model reuses this per frame (each 90-degree view of the quad symbol is read as a standard symbol).
+// Cell roles, data placement order, format/version BCH words, and data mask patterns (ISO/IEC 18004).
 
 import { alignmentPositions, blockLayout, symbolSize } from "./tables.ts";
 
@@ -13,32 +12,17 @@ export const Role = {
   data: 7,
   remainder: 8,
 } as const;
-export type RoleKind = (typeof Role)[keyof typeof Role];
-
-/** Row-major modules, 1 = dark, without the quiet zone. */
-export type Matrix = { size: number; modules: Uint8Array };
 
 export type Layout = {
   version: number;
   size: number;
-  /** Role per cell (row-major). */
   role: Uint8Array;
-  /** Pattern value for finder / timing / alignment / dark cells (1 = dark). */
   patternValue: Uint8Array;
-  /**
-   * finder: corner (0 = top-left, 1 = top-right, 2 = bottom-left)
-   * format: copy * 15 + bit (copy 0 around the top-left finder, copy 1 split between top-right and bottom-left)
-   * version: copy * 18 + bit (copy 0 top-right, copy 1 bottom-left)
-   * data: bit index in the interleaved codeword stream
-   * alignment: center index in the alignment center list
-   */
   index: Int32Array;
-  /** Cell for each bit of the interleaved codeword stream (data cells only, remainder excluded). */
   bitCell: Int32Array;
-  /** Cells of format copy c bit i: formatCells[c][i]. */
   formatCells: [number[], number[]];
-  /** Cells of version copy c bit i (empty below version 7). */
   versionCells: [number[], number[]];
+  alignmentCenters: Array<[row: number, col: number]>;
 };
 
 const layoutCache = new Map<number, Layout>();
@@ -52,7 +36,6 @@ export function layoutFor(version: number): Layout {
 }
 
 function buildLayout(version: number): Layout {
-  // The codeword count of a version does not depend on the EC level.
   const totalCodewords = blockLayout(version).totalCodewords;
   const size = symbolSize(version);
   const role = new Uint8Array(size * size);
@@ -60,7 +43,7 @@ function buildLayout(version: number): Layout {
   const index = new Int32Array(size * size).fill(-1);
   const at = (r: number, c: number): number => r * size + c;
 
-  // Finder patterns with separators: the 8x8 corner squares.
+  // Finder patterns with separators (three 8x8 corners).
   const corners: Array<[number, number]> = [
     [0, 0],
     [0, size - 7],
@@ -80,7 +63,7 @@ function buildLayout(version: number): Layout {
     }
   });
 
-  // Alignment patterns (skipping the three that would overlap finders).
+  // Alignment patterns (skipping the three that overlap finders).
   const pos = alignmentPositions(version);
   const alignmentCenters: Array<[number, number]> = [];
   for (const r of pos) {
@@ -101,7 +84,7 @@ function buildLayout(version: number): Layout {
     }
   });
 
-  // Timing patterns (row 6 and column 6 between the separators). Alignment cells on them already agree in value.
+  // Timing patterns (row 6 and column 6 between separators).
   for (let i = 8; i < size - 8; i++) {
     for (const cell of [at(6, i), at(i, 6)]) {
       if (role[cell] === 0) {
@@ -111,7 +94,7 @@ function buildLayout(version: number): Layout {
     }
   }
 
-  // Format information, following the bit order of ISO/IEC 18004 Figure 25.
+  // Format information (ISO/IEC 18004 Figure 25).
   const formatCells: [number[], number[]] = [[], []];
   for (let i = 0; i <= 5; i++) formatCells[0].push(at(i, 8));
   formatCells[0].push(at(7, 8), at(8, 8), at(8, 7));
@@ -128,7 +111,7 @@ function buildLayout(version: number): Layout {
   role[darkCell] = Role.dark;
   patternValue[darkCell] = 1;
 
-  // Version information (version 7 and up): bit i at (row i/3, col size-11+i%3) and its transpose.
+  // Version information (versions 7+).
   const versionCells: [number[], number[]] = [[], []];
   if (version >= 7) {
     for (let i = 0; i < 18; i++) {
@@ -145,7 +128,7 @@ function buildLayout(version: number): Layout {
     });
   }
 
-  // Data placement: two-column strips from the right, alternating upward / downward, skipping column 6.
+  // Data placement: two-column zig-zag from the right, skipping column 6.
   const totalBits = totalCodewords * 8;
   const bitCell = new Int32Array(totalBits).fill(-1);
   let bit = 0;
@@ -171,5 +154,48 @@ function buildLayout(version: number): Layout {
   }
   if (bit !== totalBits) throw new Error(`layout mismatch: placed ${bit} of ${totalBits} bits for version ${version}`);
 
-  return { version, size, role, patternValue, index, bitCell, formatCells, versionCells };
+  return { version, size, role, patternValue, index, bitCell, formatCells, versionCells, alignmentCenters };
+}
+
+/** 15-bit BCH(15,5) format word for EC level L (indicator 01) and mask 0-7. */
+export function formatBitsL(mask: number): number {
+  const data = (1 << 3) | mask;
+  let rem = data;
+  for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+  return ((data << 10) | rem) ^ 0x5412;
+}
+
+/** 18-bit BCH(18,6) version word for version 7-40. */
+export function versionBits(version: number): number {
+  let rem = version;
+  for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+  return (version << 12) | rem;
+}
+
+export function bitOf(word: number, i: number): number {
+  return (word >>> i) & 1;
+}
+
+/** ISO/IEC 18004 data mask patterns 0-7. */
+export function maskBit(mask: number, r: number, c: number): number {
+  switch (mask) {
+    case 0:
+      return (r + c) % 2 === 0 ? 1 : 0;
+    case 1:
+      return r % 2 === 0 ? 1 : 0;
+    case 2:
+      return c % 3 === 0 ? 1 : 0;
+    case 3:
+      return (r + c) % 3 === 0 ? 1 : 0;
+    case 4:
+      return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0 ? 1 : 0;
+    case 5:
+      return ((r * c) % 2) + ((r * c) % 3) === 0 ? 1 : 0;
+    case 6:
+      return (((r * c) % 2) + ((r * c) % 3)) % 2 === 0 ? 1 : 0;
+    case 7:
+      return (((r + c) % 2) + ((r * c) % 3)) % 2 === 0 ? 1 : 0;
+    default:
+      throw new RangeError(`mask must be 0-7, got ${mask}`);
+  }
 }

@@ -1,95 +1,128 @@
 #!/usr/bin/env bun
-// quad-qr command line, on top of the library. Option values are parsed with valibot schemas at this boundary; the
-// rest of the code only sees typed values. Diagnostics go to standard error, so standard output carries nothing but
-// the requested output.
+// quad-qr CLI: generates a four-finder QR code whose covered corner selects one of 1-4 contents.
+// Writes one format (text, svg, json) to stdout; diagnostics go to stderr. Saving is left to shell redirection.
 
 import * as v from "valibot";
-import { CORNERS, generate } from "../generate.ts";
-import type { Matrix } from "../qr/layout.ts";
-import { toSvg } from "../render.ts";
-import { toText } from "../render/text.ts";
-import { COMMANDS, completionZsh, FORMATS, helpText, type ParsedArgs, parseArgs } from "./spec.ts";
+import pkg from "../../package.json" with { type: "json" };
+import { CORNERS, generate, type Matrix, SUPPORTED_QR_VERSIONS, toSvg, toText } from "../index.ts";
 
-const IntString = v.pipe(v.string(), v.regex(/^\d+$/, "must be a non-negative integer"), v.transform(Number));
-const Flag = v.pipe(v.optional(v.literal("true")), v.transform((x) => x === "true"));
+const FORMATS = ["text", "svg", "json"] as const;
+const FormatSchema = v.picklist(FORMATS, `--format must be one of ${FORMATS.join(", ")}`);
+const MIN_QR_VERSION = Math.min(...SUPPORTED_QR_VERSIONS);
+const MAX_QR_VERSION = Math.max(...SUPPORTED_QR_VERSIONS);
+const QR_VERSION_MESSAGE = `--qr-version must be an integer ${MIN_QR_VERSION}-${MAX_QR_VERSION}`;
+const QrVersionSchema = v.pipe(
+  v.string(),
+  v.digits(QR_VERSION_MESSAGE),
+  v.toNumber(),
+  v.minValue(MIN_QR_VERSION, QR_VERSION_MESSAGE),
+  v.maxValue(MAX_QR_VERSION, QR_VERSION_MESSAGE),
+);
 
-const GenerateSchema = v.object({
-  version: v.optional(IntString),
-  format: v.optional(v.picklist(FORMATS, `must be one of ${FORMATS.join(", ")}`), "text"),
-  invert: Flag,
-});
+const HELP = `quad-qr - QR code with finders in all four corners; covering one corner with a finger reads a different content
 
-/** Option schema of each command that takes options; its keys are exactly the options listed in spec.ts. */
-export const OPTION_SCHEMAS = { generate: GenerateSchema };
+Usage: quad-qr [--version] [--qr-version N] [--format ${FORMATS.join("|")}] [--help] [--] TEXT...
+
+Arguments:
+  TEXT...           1-4 contents assigned cyclically to ${CORNERS.join(", ")}
+                    (1 -> 1111, 2 -> 1212, 3 -> 1231, 4 -> 1234). Use -- before text starting with --.
+
+Options:
+  --version         show the quad-qr version
+  --qr-version N    fix the QR version ${MIN_QR_VERSION}-${MAX_QR_VERSION}; fails if the contents do not fit it
+                    (default: the smallest QR version that keeps the full reader margin)
+  --format FORMAT   one of ${FORMATS.join(", ")} (default: text, Unicode half blocks for a light background)
+  --help            show this help
+
+Output goes to stdout (svg: 8 px per module, quiet zone 4 modules); redirect it to save a file.`;
 
 function fail(message: string): never {
   console.error(`quad-qr: ${message}`);
   process.exit(2);
 }
 
-function parseWith<S extends v.GenericSchema>(schema: S, args: ParsedArgs): v.InferOutput<S> {
-  const r = v.safeParse(schema, Object.fromEntries(args.options));
-  if (!r.success) {
-    const lines = r.issues.map((i) => {
-      const option = v.getDotPath(i)?.split(".")[0];
-      return option === undefined ? i.message : `--${option}: ${i.message}`;
-    });
-    fail([...new Set(lines)].join("; "));
-  }
+function parseArg<S extends v.GenericSchema<string, unknown>>(schema: S, raw: string): v.InferOutput<S> {
+  const r = v.safeParse(schema, raw);
+  if (!r.success) fail(r.issues[0].message);
   return r.output;
 }
 
-/** Matrix rows as strings of 0 (light) and 1 (dark). */
-function rows(m: Matrix): string[] {
+function matrixRows(m: Matrix): string[] {
   return Array.from({ length: m.size }, (_, r) => Array.from(m.modules.subarray(r * m.size, (r + 1) * m.size)).join(""));
 }
 
-function runGenerate(args: ParsedArgs): void {
-  const o = parseWith(GenerateSchema, args);
-  if (args.positional.length === 0) fail("generate needs 1-4 contents (see quad-qr generate --help)");
-  const r = generate(args.positional, o.version === undefined ? {} : { version: o.version });
-  if (!r.ok) fail(r.error.kind === "invalid-contents" ? `${r.error.message} (see quad-qr generate --help)` : r.error.message);
-  const s = r.value;
-  console.error(`version ${s.version}, margin ${s.margin}`);
-  for (const c of CORNERS) console.error(`  cover ${c}: ${JSON.stringify(s.corners[c])} (${new TextEncoder().encode(s.corners[c]).length} B)`);
-  switch (o.format) {
-    case "text":
-      process.stdout.write(toText(s.matrix, { invert: o.invert === true }));
-      return;
-    case "svg":
-      process.stdout.write(toSvg(s.matrix));
-      return;
-    case "json":
-      process.stdout.write(`${JSON.stringify({ version: s.version, margin: s.margin, size: s.matrix.size, matrix: rows(s.matrix), corners: s.corners }, null, 2)}\n`);
-      return;
-  }
-}
+function main(argv: readonly string[]): void {
+  const contents: string[] = [];
+  let format: v.InferOutput<typeof FormatSchema> = "text";
+  let qrVersion: number | undefined;
 
-export function main(argv: string[]): void {
-  const [name, ...rest] = argv;
-  if (name === undefined || name === "--help" || name === "help") {
-    console.log(helpText());
-    return;
-  }
-  const cmd = COMMANDS.find((c) => c.name === name);
-  if (cmd === undefined) fail(`unknown command '${name}' (see quad-qr --help)`);
-  if (rest.length === 0 && cmd.name !== "completion") {
-    console.log(helpText(cmd));
-    return;
-  }
-  const args = parseArgs(rest, cmd);
-  if (typeof args === "string") fail(args);
-  if (args.help) {
-    console.log(helpText(cmd));
-    return;
-  }
-  switch (cmd.name) {
-    case "generate":
-      return runGenerate(args);
-    case "completion":
-      if ((args.positional[0] ?? "zsh") !== "zsh") fail("only zsh completion is provided");
-      process.stdout.write(completionZsh());
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i] ?? "";
+    if (a === "--") {
+      contents.push(...argv.slice(i + 1));
+      break;
+    }
+    if (!a.startsWith("--")) {
+      contents.push(a);
+      continue;
+    }
+    const eq = a.indexOf("=");
+    const name = a.slice(2, eq === -1 ? undefined : eq);
+    const inline = eq === -1 ? undefined : a.slice(eq + 1);
+    if ((name === "help" || name === "version") && inline !== undefined) fail(`--${name} takes no value`);
+    if (name === "help") {
+      console.log(HELP);
       return;
+    } else if (name === "version") {
+      console.log(pkg.version);
+      return;
+    } else if (name === "format" || name === "qr-version") {
+      const val = inline ?? argv[++i];
+      if (val === undefined) fail(`--${name} needs a value`);
+      if (name === "format") format = parseArg(FormatSchema, val);
+      else qrVersion = parseArg(QrVersionSchema, val);
+    } else {
+      fail(`unknown option --${name} (see quad-qr --help)`);
+    }
+  }
+
+  if (contents.length === 0) {
+    if (argv.length === 0) {
+      console.log(HELP);
+      return;
+    }
+    fail("give 1-4 contents (see quad-qr --help)");
+  }
+
+  let result: ReturnType<typeof generate>;
+  try {
+    result = generate(contents, qrVersion === undefined ? {} : { qrVersion });
+  } catch (e) {
+    fail(e instanceof Error ? e.message : "invalid contents");
+  }
+  if (!result.ok) fail(result.error.message);
+  const sym = result.value;
+
+  console.error(`QR version ${sym.qrVersion}, margin ${sym.margin}, mask ${sym.mask}`);
+  for (const c of CORNERS) {
+    const content = sym.corners[c].content;
+    console.error(`  cover ${c}: ${JSON.stringify(content)} (${new TextEncoder().encode(content).length} B)`);
+  }
+
+  if (format === "svg") {
+    process.stdout.write(toSvg(sym.matrix));
+  } else if (format === "json") {
+    const doc = {
+      qrVersion: sym.qrVersion,
+      margin: sym.margin,
+      mask: sym.mask,
+      size: sym.matrix.size,
+      matrix: matrixRows(sym.matrix),
+      corners: Object.fromEntries(CORNERS.map((c) => [c, { content: sym.corners[c].content }])),
+    };
+    process.stdout.write(`${JSON.stringify(doc, null, 2)}\n`);
+  } else {
+    process.stdout.write(toText(sym.matrix));
   }
 }
 

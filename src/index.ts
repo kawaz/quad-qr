@@ -1,9 +1,6 @@
-// Public entry of the quad-qr library. Pure: no file, image codec or external reader is reached from here.
-//
-//   const r = generate(["https://claude.ai", "https://openai.com"]); // 1212: diagonal corners share a content
-//   if (r.ok) process.stdout.write(toText(r.value.matrix));
+// Public entry of quad-qr. Pure: no file I/O, image codecs, or external readers; valibot is the only dependency (input parsing).
 
-export { CORNERS, type Corner, DEFAULT_VERSION, generate, type GenerateOptions, type QuadError, type QuadSymbol, type Result } from "./generate.ts";
-export type { Matrix } from "./qr/layout.ts";
-export { toSvg } from "./render.ts";
-export { type TextOptions, toText } from "./render/text.ts";
+export { type Contents, type CornerView, generate, type GenerateOptions, type QuadError, type QuadSymbol, type Result } from "./generate.ts";
+export { type Matrix, SUPPORTED_QR_VERSIONS } from "./qr/tables.ts";
+export { type Corner, CORNERS } from "./quad/geometry.ts";
+export { type SvgOptions, toSvg, type TextOptions, toText } from "./render.ts";

@@ -1,19 +1,34 @@
-// Module matrix -> SVG document. Pure (no I/O).
-//
-// The viewBox is in modules (quiet zone included) and every dark run of a row is one rectangle of whole modules on
-// a white background, drawn with shape-rendering="crispEdges": scaling never blurs a module boundary or opens a
-// hairline between neighbouring modules.
+// Pure matrix renderers: SVG (crisp whole-module rectangles) and terminal text (Unicode half blocks).
 
-import type { Matrix } from "./qr/layout.ts";
+import * as v from "valibot";
+import type { Matrix } from "./qr/tables.ts";
 
-/** Light border around the symbol, in modules (the minimum readers expect). */
-const QUIET_ZONE = 4;
-/** Displayed size of one module in px, for the width / height attributes. */
-const MODULE_PX = 8;
+const count = (name: string, min: number, fallback: number) => {
+  const message = `${name} must be an integer of at least ${min}`;
+  return v.optional(v.pipe(v.number(message), v.integer(message), v.minValue(min, message)), fallback);
+};
+const QUIET_ZONE = count("quietZone", 0, 4);
 
-export function toSvg(m: Matrix): string {
-  const q = QUIET_ZONE;
-  const scale = MODULE_PX;
+const SvgOptionsSchema = v.strictObject(
+  { quietZone: QUIET_ZONE, scale: count("scale", 1, 8) },
+  "svg options take only quietZone and scale",
+);
+const TextOptionsSchema = v.strictObject({ quietZone: QUIET_ZONE }, "text options take only quietZone");
+
+/** `quietZone`: light border in modules (default 4); `scale`: pixels per module for width/height (default 8). */
+export type SvgOptions = Readonly<v.InferInput<typeof SvgOptionsSchema>>;
+/** `quietZone`: light border in modules (default 4). */
+export type TextOptions = Readonly<v.InferInput<typeof TextOptionsSchema>>;
+
+/** Parses renderer options; invalid options are a programming error, so they throw RangeError. */
+function parseOptions<S extends v.GenericSchema>(schema: S, options: unknown): v.InferOutput<S> {
+  const r = v.safeParse(schema, options);
+  if (!r.success) throw new RangeError(r.issues[0].message);
+  return r.output;
+}
+
+export function toSvg(m: Matrix, options: SvgOptions = {}): string {
+  const { quietZone: q, scale } = parseOptions(SvgOptionsSchema, options);
   const side = m.size + 2 * q;
   let d = "";
   for (let r = 0; r < m.size; r++) {
@@ -36,4 +51,23 @@ export function toSvg(m: Matrix): string {
     "</svg>",
     "",
   ].join("\n");
+}
+
+const GLYPH = [" ", "▀", "▄", "█"] as const;
+
+export function toText(m: Matrix, options: TextOptions = {}): string {
+  const q = parseOptions(TextOptionsSchema, options).quietZone;
+  const side = m.size + 2 * q;
+  const ink = (r: number, c: number): number => {
+    const mr = r - q;
+    const mc = c - q;
+    return mr >= 0 && mr < m.size && mc >= 0 && mc < m.size && (m.modules[mr * m.size + mc] ?? 0) === 1 ? 1 : 0;
+  };
+  const lines: string[] = [];
+  for (let r = 0; r < side; r += 2) {
+    let line = "";
+    for (let c = 0; c < side; c++) line += GLYPH[ink(r, c) | (ink(r + 1, c) << 1)] ?? " ";
+    lines.push(`${line}\n`);
+  }
+  return lines.join("");
 }

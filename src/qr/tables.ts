@@ -1,17 +1,27 @@
-// Version tables from ISO/IEC 18004 (Table 9 error correction blocks, Annex E alignment pattern positions), for the
-// versions a quad symbol uses (5-9) at the one EC level it uses (L, docs/decisions/DR-0009-symbol-construction.md).
-// Every row is checked against the codeword count of the layout (tests/qr.test.ts).
+// ISO/IEC 18004 tables for versions 5-9 at error-correction level L, codeword interleaving, and UTF-8 byte-mode encoding.
+// Versions 1-4 cannot carry useful payloads under the 1.3x fingertip disc with EC level L; version 10 splits L into
+// 4 blocks and carries less than version 9 while switching byte counts to 16 bits.
 
-export const MIN_VERSION = 5;
-export const MAX_VERSION = 9;
+export type Matrix = { size: number; modules: Uint8Array };
 
-/** EC codewords per block and data codewords of each block, level L. */
-const L_BLOCKS: Record<number, { ecPerBlock: number; dataPerBlock: readonly number[] }> = {
-  5: { ecPerBlock: 26, dataPerBlock: [108] },
-  6: { ecPerBlock: 18, dataPerBlock: [68, 68] },
-  7: { ecPerBlock: 20, dataPerBlock: [78, 78] },
-  8: { ecPerBlock: 24, dataPerBlock: [97, 97] },
-  9: { ecPerBlock: 30, dataPerBlock: [116, 116] },
+export const SUPPORTED_QR_VERSIONS = [5, 6, 7, 8, 9] as const;
+export const MIN_QR_VERSION = SUPPORTED_QR_VERSIONS[0];
+export const MAX_QR_VERSION = SUPPORTED_QR_VERSIONS[SUPPORTED_QR_VERSIONS.length - 1];
+
+export type BlockLayout = {
+  blocks: number;
+  dataPerBlock: number;
+  ecPerBlock: number;
+  totalData: number;
+  totalCodewords: number;
+};
+
+const EC_L_TABLE: Record<number, { blocks: number; dataPerBlock: number; ecPerBlock: number }> = {
+  5: { blocks: 1, dataPerBlock: 108, ecPerBlock: 26 },
+  6: { blocks: 2, dataPerBlock: 68, ecPerBlock: 18 },
+  7: { blocks: 2, dataPerBlock: 78, ecPerBlock: 20 },
+  8: { blocks: 2, dataPerBlock: 97, ecPerBlock: 24 },
+  9: { blocks: 2, dataPerBlock: 116, ecPerBlock: 30 },
 };
 
 const ALIGNMENT_POSITIONS: Record<number, readonly number[]> = {
@@ -22,27 +32,51 @@ const ALIGNMENT_POSITIONS: Record<number, readonly number[]> = {
   9: [6, 26, 46],
 };
 
-export type BlockLayout = {
-  /** Data codeword count of each block, in block order. */
-  dataPerBlock: readonly number[];
-  ecPerBlock: number;
-  totalData: number;
-  totalCodewords: number;
-};
-
 export function blockLayout(version: number): BlockLayout {
-  const r = L_BLOCKS[version];
-  if (r === undefined) throw new RangeError(`unsupported version ${version}`);
-  const totalData = r.dataPerBlock.reduce((a, b) => a + b, 0);
-  return { dataPerBlock: r.dataPerBlock, ecPerBlock: r.ecPerBlock, totalData, totalCodewords: totalData + r.dataPerBlock.length * r.ecPerBlock };
+  const row = EC_L_TABLE[version];
+  if (row === undefined) throw new RangeError(`unsupported version ${version}`);
+  const totalData = row.blocks * row.dataPerBlock;
+  return { ...row, totalData, totalCodewords: totalData + row.blocks * row.ecPerBlock };
 }
 
 export function alignmentPositions(version: number): readonly number[] {
-  const p = ALIGNMENT_POSITIONS[version];
-  if (p === undefined) throw new RangeError(`unsupported version ${version}`);
-  return p;
+  const pos = ALIGNMENT_POSITIONS[version];
+  if (pos === undefined) throw new RangeError(`unsupported version ${version}`);
+  return pos;
 }
 
 export function symbolSize(version: number): number {
   return 17 + 4 * version;
+}
+
+export type StreamSlot = { block: number; kind: "data" | "ec"; indexInBlock: number };
+
+/** Slot of each interleaved codeword position (data codewords across blocks, then EC across blocks). */
+export function streamSlots(bl: BlockLayout): StreamSlot[] {
+  const slots: StreamSlot[] = [];
+  for (let i = 0; i < bl.dataPerBlock; i++) {
+    for (let block = 0; block < bl.blocks; block++) slots.push({ block, kind: "data", indexInBlock: i });
+  }
+  for (let i = 0; i < bl.ecPerBlock; i++) {
+    for (let block = 0; block < bl.blocks; block++) slots.push({ block, kind: "ec", indexInBlock: i });
+  }
+  return slots;
+}
+
+/**
+ * Byte-mode bit stream (4-bit mode 0100, 8-bit UTF-8 byte count, payload bytes, up to 4-bit terminator).
+ * Versions 5-9 all use an 8-bit byte count. Returns undefined when the content exceeds capBits.
+ */
+export function byteContentBits(text: string, capBits: number): number[] | undefined {
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.length > 255 || 12 + bytes.length * 8 > capBits) return undefined;
+  const bits: number[] = [];
+  const push = (val: number, len: number): void => {
+    for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1);
+  };
+  push(0b0100, 4);
+  push(bytes.length, 8);
+  for (const b of bytes) push(b, 8);
+  push(0, Math.min(4, capBits - bits.length));
+  return bits;
 }
