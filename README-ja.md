@@ -42,7 +42,7 @@ quad-qr --qr-version 9 https://x.com
 - `--format FORMAT`: `text` (既定。明るい背景向けの Unicode の半ブロック)、`svg` (1 module 8 px)、`json` (`qrVersion`、`margin`、`mask`、`size`、行列の `0`/`1` の行、隅ごとの内容) のどれか 1 つ
 - `--help`: 使い方を表示する
 
-QR の version (`5`-`9`) は既定では自動で選ぶ。読み取りの余裕 (margin) を保てる最小の version なので、短い内容ほど module が大きくなる。出力は 4 module の quiet zone 付きで標準出力に出す。ファイルに保存するときはリダイレクトする。QR の version、margin、mask、隅ごとの内容は標準エラーに出す。不正な引数は標準エラーにメッセージを出して終了コード `2` で終わる。
+QR の version (`5`-`9`) は既定では自動で選ぶ。読み取りの余裕 (margin) を保てる最小の version なので、短い内容ほど module が大きくなる。出力は 外側に 4 module の余白を付けてで標準出力に出す。ファイルに保存するときはリダイレクトする。QR の version、margin、mask、隅ごとの内容は標準エラーに出す。不正な引数は標準エラーにメッセージを出して終了コード `2` で終わる。
 
 ## ライブラリ
 
@@ -63,7 +63,7 @@ process.stdout.write(toText(r.value.corners["top-right"].covered));
 
 - `generate(contents, { qrVersion? })`: 1-4 個の文字列 (繰り返して割り当てる) か、4 つの隅をちょうどキーに持つオブジェクトを受ける。`qrVersion` (`5`-`9` の整数) で QR の version を固定できる。省略すると読み取りの余裕を保てる最小の version を選ぶ。返り値は `{ ok: true, value }` か、内容が入りきらない (どの version にも、または指定した version に) ときの `{ ok: false, error }`。`error.kind` は `too-long` で、message は何をすればよいかを書いた短い文言。形の違う contents は `TypeError`、不正な option は `RangeError` を投げる (描画の option と同じく、呼び出し側の誤りとして扱う)
 - `value` は `qrVersion`、`margin`、`mask`、`matrix` と `corners[corner]` = `{ content, covered }` を持つ。`covered` はその隅の finder を白で塗った行列
-- `toSvg(matrix, { scale?, quietZone? })` (既定は 1 module 8 px、quiet zone 4 module) と `toText(matrix, { quietZone? })` (既定 4): 副作用のない描画関数。範囲内の整数でない option (`scale` は 1 以上、`quietZone` は 0 以上) や知らないキーには `RangeError` を投げる
+- `toSvg(matrix, { scale?, padding? })` (既定は 1 module 8 px、外側の余白 4 module) と `toText(matrix, { padding? })` (既定 4): 副作用のない描画関数。範囲内の整数でない option (`scale` は 1 以上、`padding` は 0 以上) や知らないキーには `RangeError` を投げる
 - `CORNERS` (割り当て順の隅の名前) と `SUPPORTED_QR_VERSIONS` (`[5, 6, 7, 8, 9]`)
 
 ## 作り方

@@ -34,7 +34,7 @@ Options:
   --format FORMAT   one of ${FORMATS.join(", ")} (default: text, Unicode half blocks for a light background)
   --help            show this help
 
-Output goes to stdout (svg: 8 px per module, quiet zone 4 modules); redirect it to save a file.`;
+Output goes to stdout (svg: 8 px per module, padding 4 modules); redirect it to save a file.`;
 
 function fail(message: string): never {
   console.error(`quad-qr: ${message}`);

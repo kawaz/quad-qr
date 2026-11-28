@@ -42,7 +42,7 @@ Options:
 - `--format FORMAT`: one of `text` (default; Unicode half blocks for a light background), `svg` (8 px per module), `json` (`qrVersion`, `margin`, `mask`, `size`, `0`/`1` rows of the matrix, and the content of each corner)
 - `--help`: show the usage
 
-By default the QR version (`5`–`9`) is chosen automatically: the smallest that keeps the full reader margin, so short contents get larger modules. Output goes to `stdout` with a 4-module quiet zone; redirect it to save a file. QR version, margin, mask, and each corner's content go to `stderr`. Invalid arguments exit with status `2` and a message on `stderr`.
+By default the QR version (`5`–`9`) is chosen automatically: the smallest that keeps the full reader margin, so short contents get larger modules. Output goes to `stdout` with a 4-module padding around it; redirect it to save a file. QR version, margin, mask, and each corner's content go to `stderr`. Invalid arguments exit with status `2` and a message on `stderr`.
 
 ## Library
 
@@ -63,7 +63,7 @@ process.stdout.write(toText(r.value.corners["top-right"].covered));
 
 - `generate(contents, { qrVersion? })`: takes 1–4 strings (assigned cyclically) or an object with exactly the four corner keys. `qrVersion` (an integer `5`–`9`) fixes the QR version; when omitted, the smallest QR version that keeps the full reader margin is picked. Returns `{ ok: true, value }`, or `{ ok: false, error }` with `error.kind` `too-long` when the contents do not fit (any QR version, or the fixed one) and a message saying what to do. Malformed contents throw `TypeError` and invalid options throw `RangeError` (caller bugs, like the renderers' options).
 - `value` has `qrVersion`, `margin`, `mask`, `matrix`, and `corners[corner]` = `{ content, covered }`, where `covered` is the matrix with that corner's finder painted white.
-- `toSvg(matrix, { scale?, quietZone? })` (default 8 px per module, quiet zone 4 modules) and `toText(matrix, { quietZone? })` (default 4): pure renderers. Options that are not integers in range (`scale` at least 1, `quietZone` at least 0) or unknown keys throw `RangeError`.
+- `toSvg(matrix, { scale?, padding? })` (default 8 px per module, padding of 4 modules) and `toText(matrix, { padding? })` (default 4): pure renderers. Options that are not integers in range (`scale` at least 1, `padding` at least 0) or unknown keys throw `RangeError`.
 - `CORNERS` (the corner names in assignment order) and `SUPPORTED_QR_VERSIONS` (`[5, 6, 7, 8, 9]`).
 
 ## How it is built

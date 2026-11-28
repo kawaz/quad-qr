@@ -1,4 +1,4 @@
-// Spec of the pure renderers: text and SVG carry the exact module matrix with quiet zone.
+// Spec of the pure renderers: text and SVG carry the exact module matrix with padding.
 
 import { describe, expect, test } from "bun:test";
 import { generate, type Matrix, toSvg, toText } from "../src/index.ts";
@@ -31,31 +31,31 @@ function parseText(text: string): number[][] {
 }
 
 describe("toText", () => {
-  test.each([0, 1, 4])("dark modules as blocks, quiet zone %i", (quietZone) => {
-    const rows = parseText(toText(sample, { quietZone }));
-    expect(rows.slice(0, sample.size + 2 * quietZone)).toEqual(bordered(sample, quietZone));
+  test.each([0, 1, 4])("dark modules as blocks, padding %i", (padding) => {
+    const rows = parseText(toText(sample, { padding }));
+    expect(rows.slice(0, sample.size + 2 * padding)).toEqual(bordered(sample, padding));
     expect(rows.at(-1)?.every((x) => x === 0)).toBe(true);
   });
 
-  test("defaults to quiet zone 4", () => {
-    expect(toText(sample)).toBe(toText(sample, { quietZone: 4 }));
+  test("defaults to padding 4", () => {
+    expect(toText(sample)).toBe(toText(sample, { padding: 4 }));
   });
 
   test.each([
-    ["{\"quietZone\":-1}", "quietZone must be an integer of at least 0"],
-    ["{\"quietZone\":1.5}", "quietZone must be an integer of at least 0"],
-    ["{\"quietZone\":\"4\"}", "quietZone must be an integer of at least 0"],
-    ["{\"scale\":8}", "text options take only quietZone"],
-    ["null", "text options take only quietZone"],
+    ["{\"padding\":-1}", "padding must be an integer of at least 0"],
+    ["{\"padding\":1.5}", "padding must be an integer of at least 0"],
+    ["{\"padding\":\"4\"}", "padding must be an integer of at least 0"],
+    ["{\"scale\":8}", "text options take only padding"],
+    ["null", "text options take only padding"],
   ])("rejects options %s with RangeError", (json, message) => {
     expect(() => toText(sample, JSON.parse(json))).toThrow(new RangeError(message));
   });
 });
 
 describe("toSvg", () => {
-  test.each([0, 4])("paths cover exact dark modules, quiet zone %i", (quietZone) => {
-    const svg = toSvg(sample, { quietZone, scale: 3 });
-    const side = sample.size + 2 * quietZone;
+  test.each([0, 4])("paths cover exact dark modules, padding %i", (padding) => {
+    const svg = toSvg(sample, { padding, scale: 3 });
+    const side = sample.size + 2 * padding;
     expect(svg).toContain(`viewBox="0 0 ${side} ${side}"`);
     expect(svg).toContain(`width="${side * 3}" height="${side * 3}"`);
     const canvas = Array.from({ length: side }, () => Array.from({ length: side }, () => 0));
@@ -65,7 +65,7 @@ describe("toSvg", () => {
         if (row !== undefined) row[c] = (row[c] ?? 0) + 1;
       }
     }
-    expect(canvas).toEqual(bordered(sample, quietZone));
+    expect(canvas).toEqual(bordered(sample, padding));
   });
 
   test("uses crispEdges and full white background", () => {
@@ -74,16 +74,16 @@ describe("toSvg", () => {
     expect(svg).toContain(`<rect width="${sample.size + 8}" height="${sample.size + 8}" fill="#fff"/>`);
   });
 
-  test("defaults to scale 8 and quiet zone 4", () => {
-    expect(toSvg(sample)).toBe(toSvg(sample, { scale: 8, quietZone: 4 }));
+  test("defaults to scale 8 and padding 4", () => {
+    expect(toSvg(sample)).toBe(toSvg(sample, { scale: 8, padding: 4 }));
   });
 
   test.each([
     ["{\"scale\":0}", "scale must be an integer of at least 1"],
     ["{\"scale\":2.5}", "scale must be an integer of at least 1"],
-    ["{\"quietZone\":-1}", "quietZone must be an integer of at least 0"],
-    ["{\"invert\":true}", "svg options take only quietZone and scale"],
-    ["null", "svg options take only quietZone and scale"],
+    ["{\"padding\":-1}", "padding must be an integer of at least 0"],
+    ["{\"invert\":true}", "svg options take only padding and scale"],
+    ["null", "svg options take only padding and scale"],
   ])("rejects options %s with RangeError", (json, message) => {
     expect(() => toSvg(sample, JSON.parse(json))).toThrow(new RangeError(message));
   });

@@ -7,17 +7,17 @@ const count = (name: string, min: number, fallback: number) => {
   const message = `${name} must be an integer of at least ${min}`;
   return v.optional(v.pipe(v.number(message), v.integer(message), v.minValue(min, message)), fallback);
 };
-const QUIET_ZONE = count("quietZone", 0, 4);
+const PADDING = count("padding", 0, 4);
 
 const SvgOptionsSchema = v.strictObject(
-  { quietZone: QUIET_ZONE, scale: count("scale", 1, 8) },
-  "svg options take only quietZone and scale",
+  { padding: PADDING, scale: count("scale", 1, 8) },
+  "svg options take only padding and scale",
 );
-const TextOptionsSchema = v.strictObject({ quietZone: QUIET_ZONE }, "text options take only quietZone");
+const TextOptionsSchema = v.strictObject({ padding: PADDING }, "text options take only padding");
 
-/** `quietZone`: light border in modules (default 4); `scale`: pixels per module for width/height (default 8). */
+/** `padding`: blank margin around the symbol, in modules (default 4); `scale`: pixels per module for width/height (default 8). */
 export type SvgOptions = Readonly<v.InferInput<typeof SvgOptionsSchema>>;
-/** `quietZone`: light border in modules (default 4). */
+/** `padding`: blank margin around the symbol, in modules (default 4). */
 export type TextOptions = Readonly<v.InferInput<typeof TextOptionsSchema>>;
 
 /** Parses renderer options; invalid options are a programming error, so they throw RangeError. */
@@ -28,7 +28,7 @@ function parseOptions<S extends v.GenericSchema>(schema: S, options: unknown): v
 }
 
 export function toSvg(m: Matrix, options: SvgOptions = {}): string {
-  const { quietZone: q, scale } = parseOptions(SvgOptionsSchema, options);
+  const { padding: q, scale } = parseOptions(SvgOptionsSchema, options);
   const side = m.size + 2 * q;
   let d = "";
   for (let r = 0; r < m.size; r++) {
@@ -56,7 +56,7 @@ export function toSvg(m: Matrix, options: SvgOptions = {}): string {
 const GLYPH = [" ", "▀", "▄", "█"] as const;
 
 export function toText(m: Matrix, options: TextOptions = {}): string {
-  const q = parseOptions(TextOptionsSchema, options).quietZone;
+  const q = parseOptions(TextOptionsSchema, options).padding;
   const side = m.size + 2 * q;
   const ink = (r: number, c: number): number => {
     const mr = r - q;

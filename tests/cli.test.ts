@@ -127,7 +127,7 @@ describe("CLI", () => {
     [["a", "--out", "dir"], "unknown option --out"],
     [["a", "--covers"], "unknown option --covers"],
     [["a", "--scale", "4"], "unknown option --scale"],
-    [["a", "--quiet-zone", "2"], "unknown option --quiet-zone"],
+    [["a", "--padding", "2"], "unknown option --padding"],
     [["x".repeat(60)], "contents are too long to fit; shorten them"],
   ])("error case %p", async (args, expected) => {
     const r = await run(...args);
