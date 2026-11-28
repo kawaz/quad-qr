@@ -169,23 +169,12 @@ describe("generate API", () => {
     });
   });
 
-  // Inputs from untyped callers (JSON, JavaScript) reach generate() as whatever JSON.parse returns.
   test.each([
-    ["[]", "give 1 to 4 contents, got 0"],
-    ['["a","b","c","d","e"]', "give 1 to 4 contents, got 5"],
-    ['["a",1]', "every content must be a string"],
-    ["[null]", "every content must be a string"],
-    ['"a"', "contents must be 1 to 4 strings or an object"],
-    ["null", "contents must be 1 to 4 strings or an object"],
-    ["4", "contents must be 1 to 4 strings or an object"],
-    ['{"bottom-right":"a","top-right":"b","top-left":"c"}', "contents must be 1 to 4 strings or an object"],
-    ['{"bottom-right":"a","top-right":"b","top-left":"c","bad":"d"}', "contents must be 1 to 4 strings or an object"],
-    ['{"bottom-right":"a","top-right":"b","top-left":"c","bottom-left":"d","extra":"e"}', "contents must be 1 to 4 strings or an object"],
-    ['{"bottom-right":"a","top-right":"b","top-left":"c","bottom-left":4}', "every content must be a string"],
-  ])("malformed contents %s throw TypeError", (json, message) => {
-    expect(() => generate(JSON.parse(json))).toThrow(TypeError);
-    expect(() => generate(JSON.parse(json))).toThrow(message);
-    expect(() => assignCorners(JSON.parse(json))).toThrow(TypeError);
+    [[], "give 1 to 4 contents, got 0"],
+    [["a", "b", "c", "d", "e"], "give 1 to 4 contents, got 5"],
+  ])("a contents list of the wrong length %j throws TypeError", (contents, message) => {
+    expect(() => generate(contents)).toThrow(new TypeError(message));
+    expect(() => assignCorners(contents)).toThrow(new TypeError(message));
   });
 
   test("contents that fit no QR version fail with too-long", () => {
@@ -214,19 +203,8 @@ describe("generate API", () => {
     expect(v9.ok && v9.value.qrVersion).toBe(9);
   });
 
-  // Options from untyped callers reach generate() as whatever JSON.parse returns.
-  test.each([
-    ['{"qrVersion":1}', "qrVersion must be an integer 5-9"],
-    ['{"qrVersion":4}', "qrVersion must be an integer 5-9"],
-    ['{"qrVersion":10}', "qrVersion must be an integer 5-9"],
-    ['{"qrVersion":6.5}', "qrVersion must be an integer 5-9"],
-    ['{"qrVersion":"7"}', "qrVersion must be an integer 5-9"],
-    ['{"qrVersion":null}', "qrVersion must be an integer 5-9"],
-    ['{"version":7}', "options must be an object whose only key is qrVersion"],
-    ['{"margin":3}', "options must be an object whose only key is qrVersion"],
-    ["null", "options must be an object whose only key is qrVersion"],
-  ])("invalid options %s throw RangeError", (json, message) => {
-    expect(() => generate(["a"], JSON.parse(json))).toThrow(new RangeError(message));
+  test.each([1, 4, 10, 6.5, Number.NaN])("qrVersion %d throws RangeError", (qrVersion) => {
+    expect(() => generate(["a"], { qrVersion })).toThrow(new RangeError("qrVersion must be an integer 5-9"));
   });
 });
 
@@ -249,11 +227,11 @@ describe("layer purity", () => {
     return seen;
   }
 
-  test("library entry reaches only src/ and the runtime dependencies (no Node I/O)", () => {
-    const pkg = v.parse(v.object({ dependencies: v.record(v.string(), v.string()) }), JSON.parse(readFileSync(join(root, "package.json"), "utf8")));
-    const external = [...reachable("src/index.ts")].filter((f) => !f.startsWith("src/"));
-    expect(external.sort()).toEqual(Object.keys(pkg.dependencies).sort());
-    expect(external).toEqual(["valibot"]);
+  test("no runtime dependency: the library entry reaches only src/, the CLI only src/ and package.json", () => {
+    const pkg = v.parse(v.object({ dependencies: v.optional(v.record(v.string(), v.string())) }), JSON.parse(readFileSync(join(root, "package.json"), "utf8")));
+    expect(Object.keys(pkg.dependencies ?? {})).toEqual([]);
+    expect([...reachable("src/index.ts")].filter((f) => !f.startsWith("src/"))).toEqual([]);
+    expect([...reachable("src/cli/main.ts")].filter((f) => !f.startsWith("src/"))).toEqual(["package.json"]);
   });
 
   // tsc keeps import specifiers as written in the emitted .d.ts, so a ".ts" specifier would leave the published types

@@ -2,22 +2,14 @@
 // quad-qr CLI: generates a four-finder QR code whose covered corner selects one of 1-4 contents.
 // Writes one format (text, svg, json) to stdout; diagnostics go to stderr. Saving is left to shell redirection.
 
-import * as v from "valibot";
 import pkg from "../../package.json" with { type: "json" };
 import { CORNERS, generate, type Matrix, SUPPORTED_QR_VERSIONS, toSvg, toText } from "../index.js";
 
 const FORMATS = ["text", "svg", "json"] as const;
-const FormatSchema = v.picklist(FORMATS, `--format must be one of ${FORMATS.join(", ")}`);
+type Format = (typeof FORMATS)[number];
 const MIN_QR_VERSION = Math.min(...SUPPORTED_QR_VERSIONS);
 const MAX_QR_VERSION = Math.max(...SUPPORTED_QR_VERSIONS);
 const QR_VERSION_MESSAGE = `--qr-version must be an integer ${MIN_QR_VERSION}-${MAX_QR_VERSION}`;
-const QrVersionSchema = v.pipe(
-  v.string(),
-  v.digits(QR_VERSION_MESSAGE),
-  v.toNumber(),
-  v.minValue(MIN_QR_VERSION, QR_VERSION_MESSAGE),
-  v.maxValue(MAX_QR_VERSION, QR_VERSION_MESSAGE),
-);
 
 const HELP = `quad-qr - QR code with finders in all four corners; covering one corner with a finger reads a different content
 
@@ -41,10 +33,16 @@ function fail(message: string): never {
   process.exit(2);
 }
 
-function parseArg<S extends v.GenericSchema<string, unknown>>(schema: S, raw: string): v.InferOutput<S> {
-  const r = v.safeParse(schema, raw);
-  if (!r.success) fail(r.issues[0].message);
-  return r.output;
+function parseFormat(raw: string): Format {
+  const format = FORMATS.find((f) => f === raw);
+  if (format === undefined) fail(`--format must be one of ${FORMATS.join(", ")}`);
+  return format;
+}
+
+function parseQrVersion(raw: string): number {
+  const n = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  if (!(n >= MIN_QR_VERSION && n <= MAX_QR_VERSION)) fail(QR_VERSION_MESSAGE);
+  return n;
 }
 
 function matrixRows(m: Matrix): string[] {
@@ -53,7 +51,7 @@ function matrixRows(m: Matrix): string[] {
 
 function main(argv: readonly string[]): void {
   const contents: string[] = [];
-  let format: v.InferOutput<typeof FormatSchema> = "text";
+  let format: Format = "text";
   let qrVersion: number | undefined;
 
   for (let i = 0; i < argv.length; i++) {
@@ -79,8 +77,8 @@ function main(argv: readonly string[]): void {
     } else if (name === "format" || name === "qr-version") {
       const val = inline ?? argv[++i];
       if (val === undefined) fail(`--${name} needs a value`);
-      if (name === "format") format = parseArg(FormatSchema, val);
-      else qrVersion = parseArg(QrVersionSchema, val);
+      if (name === "format") format = parseFormat(val);
+      else qrVersion = parseQrVersion(val);
     } else {
       fail(`unknown option --${name} (see quad-qr --help)`);
     }

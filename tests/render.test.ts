@@ -42,13 +42,11 @@ describe("toText", () => {
   });
 
   test.each([
-    ["{\"padding\":-1}", "padding must be an integer of at least 0"],
-    ["{\"padding\":1.5}", "padding must be an integer of at least 0"],
-    ["{\"padding\":\"4\"}", "padding must be an integer of at least 0"],
-    ["{\"scale\":8}", "text options take only padding"],
-    ["null", "text options take only padding"],
-  ])("rejects options %s with RangeError", (json, message) => {
-    expect(() => toText(sample, JSON.parse(json))).toThrow(new RangeError(message));
+    [{ padding: -1 }, "padding must be an integer of at least 0"],
+    [{ padding: 1.5 }, "padding must be an integer of at least 0"],
+    [{ padding: Number.NaN }, "padding must be an integer of at least 0"],
+  ])("rejects options %j with RangeError", (options, message) => {
+    expect(() => toText(sample, options)).toThrow(new RangeError(message));
   });
 });
 
@@ -79,12 +77,10 @@ describe("toSvg", () => {
   });
 
   test.each([
-    ["{\"scale\":0}", "scale must be an integer of at least 1"],
-    ["{\"scale\":2.5}", "scale must be an integer of at least 1"],
-    ["{\"padding\":-1}", "padding must be an integer of at least 0"],
-    ["{\"invert\":true}", "svg options take only padding and scale"],
-    ["null", "svg options take only padding and scale"],
-  ])("rejects options %s with RangeError", (json, message) => {
-    expect(() => toSvg(sample, JSON.parse(json))).toThrow(new RangeError(message));
+    [{ scale: 0 }, "scale must be an integer of at least 1"],
+    [{ scale: 2.5 }, "scale must be an integer of at least 1"],
+    [{ padding: -1 }, "padding must be an integer of at least 0"],
+  ])("rejects options %j with RangeError", (options, message) => {
+    expect(() => toSvg(sample, options)).toThrow(new RangeError(message));
   });
 });

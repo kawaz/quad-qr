@@ -1,6 +1,6 @@
 # Repository Structure
 
-Dependencies flow strictly downward (core ← library ← CLI), enforced by `tests/quad.test.ts`. The library entry (`src/index.ts`) has no I/O and depends only on valibot (input parsing).
+Dependencies flow strictly downward (core ← library ← CLI), enforced by `tests/quad.test.ts`. The library entry (`src/index.ts`) has no I/O and no runtime dependency.
 
 ```
 quad-qr/
@@ -11,7 +11,7 @@ quad-qr/
   justfile              test / check / build / example
   src/
     index.ts            Public library entry (pure, no I/O)
-    generate.ts         generate(): contents schema, cyclic corner assignment, auto QR version selection, Result types
+    generate.ts         generate(): public types, cyclic corner assignment, auto QR version selection, Result types
     render.ts           Pure toSvg() and toText() matrix renderers
     qr/
       tables.ts         ISO/IEC 18004 v5-9 EC-L tables, interleaving slots, UTF-8 byte-mode bit stream

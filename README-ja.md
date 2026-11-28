@@ -4,7 +4,7 @@
 
 4 隅すべてに位置検出パターン (finder) を置いた QR コードの生成ツール。どの隅の finder を指先で隠すかでスマホのカメラが検出する向きが変わり、隠した隅ごとに別の内容が読める。
 
-`https://claude.ai` / `https://openai.com` / `https://gemini.google.com` / `https://x.com` のような短い文字列 (スキーム付き、通常の大文字小文字) を想定している。TypeScript だけで書かれ、実行時の依存は入力の検査に使う [valibot](https://valibot.dev/) だけ。
+`https://claude.ai` / `https://openai.com` / `https://gemini.google.com` / `https://x.com` のような短い文字列 (スキーム付き、通常の大文字小文字) を想定している。TypeScript だけで書かれ、実行時の依存は無い。
 
 ## インストール
 
@@ -61,9 +61,9 @@ const svg = toSvg(r.value.matrix);
 process.stdout.write(toText(r.value.corners["top-right"].covered));
 ```
 
-- `generate(contents, { qrVersion? })`: 1-4 個の文字列 (繰り返して割り当てる) か、4 つの隅をちょうどキーに持つオブジェクトを受ける。`qrVersion` (`5`-`9` の整数) で QR の version を固定できる。省略すると読み取りの余裕を保てる最小の version を選ぶ。返り値は `{ ok: true, value }` か、内容が入りきらない (どの version にも、または指定した version に) ときの `{ ok: false, error }`。`error.kind` は `too-long` で、message は何をすればよいかを書いた短い文言。形の違う contents は `TypeError`、不正な option は `RangeError` を投げる (描画の option と同じく、呼び出し側の誤りとして扱う)
+- `generate(contents, { qrVersion? })`: 1-4 個の文字列 (繰り返して割り当てる) か、隅ごとに 1 つの文字列を持つオブジェクトを受ける。`qrVersion` (`5`-`9` の整数) で QR の version を固定できる。省略すると読み取りの余裕を保てる最小の version を選ぶ。返り値は `{ ok: true, value }` か、内容が入りきらない (どの version にも、または指定した version に) ときの `{ ok: false, error }`。`error.kind` は `too-long` で、message は何をすればよいかを書いた短い文言。長さが 1-4 でない contents の配列は `TypeError`、範囲外の `qrVersion` は `RangeError` を投げる (描画の option と同じく、呼び出し側の誤りとして扱う)。引数は宣言した型どおりと信じ、実行時に確かめるのはこの個数と範囲だけ
 - `value` は `qrVersion`、`margin`、`mask`、`matrix` と `corners[corner]` = `{ content, covered }` を持つ。`covered` はその隅の finder を白で塗った行列
-- `toSvg(matrix, { scale?, padding? })` (既定は 1 module 8 px、外側の余白 4 module) と `toText(matrix, { padding? })` (既定 4): 副作用のない描画関数。範囲内の整数でない option (`scale` は 1 以上、`padding` は 0 以上) や知らないキーには `RangeError` を投げる
+- `toSvg(matrix, { scale?, padding? })` (既定は 1 module 8 px、外側の余白 4 module) と `toText(matrix, { padding? })` (既定 4): 副作用のない描画関数。範囲内の整数でない option (`scale` は 1 以上、`padding` は 0 以上) には `RangeError` を投げる
 - `CORNERS` (割り当て順の隅の名前) と `SUPPORTED_QR_VERSIONS` (`[5, 6, 7, 8, 9]`)
 
 ## 作り方

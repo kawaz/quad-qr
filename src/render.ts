@@ -1,34 +1,35 @@
 // Pure matrix renderers: SVG (crisp whole-module rectangles) and terminal text (Unicode half blocks).
 
-import * as v from "valibot";
 import type { Matrix } from "./qr/tables.js";
 
-const count = (name: string, min: number, fallback: number) => {
-  const message = `${name} must be an integer of at least ${min}`;
-  return v.optional(v.pipe(v.number(message), v.integer(message), v.minValue(min, message)), fallback);
+/** Options of {@link toSvg}. Values that are not integers in range throw RangeError. */
+export type SvgOptions = {
+  /** Blank margin around the symbol, in modules (an integer of at least 0; default 4). */
+  readonly padding?: number | undefined;
+  /** Pixels per module for the SVG width and height (an integer of at least 1; default 8). */
+  readonly scale?: number | undefined;
 };
-const PADDING = count("padding", 0, 4);
 
-const SvgOptionsSchema = v.strictObject(
-  { padding: PADDING, scale: count("scale", 1, 8) },
-  "svg options take only padding and scale",
-);
-const TextOptionsSchema = v.strictObject({ padding: PADDING }, "text options take only padding");
+/** Options of {@link toText}. Values that are not integers in range throw RangeError. */
+export type TextOptions = {
+  /** Blank margin around the symbol, in modules (an integer of at least 0; default 4). */
+  readonly padding?: number | undefined;
+};
 
-/** `padding`: blank margin around the symbol, in modules (default 4); `scale`: pixels per module for width/height (default 8). */
-export type SvgOptions = Readonly<v.InferInput<typeof SvgOptionsSchema>>;
-/** `padding`: blank margin around the symbol, in modules (default 4). */
-export type TextOptions = Readonly<v.InferInput<typeof TextOptionsSchema>>;
+const DEFAULT_PADDING = 4;
+const DEFAULT_SCALE = 8;
 
-/** Parses renderer options; invalid options are a programming error, so they throw RangeError. */
-function parseOptions<S extends v.GenericSchema>(schema: S, options: unknown): v.InferOutput<S> {
-  const r = v.safeParse(schema, options);
-  if (!r.success) throw new RangeError(r.issues[0].message);
-  return r.output;
+/** An option that must be an integer of at least `min`; invalid values are a programming error, so they throw RangeError. */
+function count(name: string, value: number | undefined, min: number, fallback: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isInteger(value) || value < min) throw new RangeError(`${name} must be an integer of at least ${min}`);
+  return value;
 }
 
+/** Renders the matrix as an SVG document (white background, one black path, crisp module edges). */
 export function toSvg(m: Matrix, options: SvgOptions = {}): string {
-  const { padding: q, scale } = parseOptions(SvgOptionsSchema, options);
+  const q = count("padding", options.padding, 0, DEFAULT_PADDING);
+  const scale = count("scale", options.scale, 1, DEFAULT_SCALE);
   const side = m.size + 2 * q;
   let d = "";
   for (let r = 0; r < m.size; r++) {
@@ -55,8 +56,9 @@ export function toSvg(m: Matrix, options: SvgOptions = {}): string {
 
 const GLYPH = [" ", "▀", "▄", "█"] as const;
 
+/** Renders the matrix as text with Unicode half blocks (two module rows per line), for a light background. */
 export function toText(m: Matrix, options: TextOptions = {}): string {
-  const q = parseOptions(TextOptionsSchema, options).padding;
+  const q = count("padding", options.padding, 0, DEFAULT_PADDING);
   const side = m.size + 2 * q;
   const ink = (r: number, c: number): number => {
     const mr = r - q;

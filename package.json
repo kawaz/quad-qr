@@ -33,13 +33,11 @@
   "scripts": {
     "prepublishOnly": "just check && just test && just build"
   },
-  "dependencies": {
-    "valibot": "^1.5.0"
-  },
   "devDependencies": {
     "@types/bun": "^1.4.5",
     "oxlint": "^1.95.0",
     "typescript": "^7.0.2",
+    "valibot": "^1.5.0",
     "zxing-wasm": "^3.1.8"
   }
 }

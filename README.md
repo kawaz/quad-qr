@@ -4,7 +4,7 @@
 
 A generator for QR codes with finder patterns at all four corners. Covering one corner with a fingertip changes the orientation a phone camera detects, so each covered corner reads as a different content.
 
-Built for short everyday strings such as `https://claude.ai`, `https://openai.com`, `https://gemini.google.com`, and `https://x.com` (normal case, with scheme). Pure TypeScript; the only runtime dependency is [valibot](https://valibot.dev/) for checking inputs.
+Built for short everyday strings such as `https://claude.ai`, `https://openai.com`, `https://gemini.google.com`, and `https://x.com` (normal case, with scheme). Pure TypeScript with no runtime dependency.
 
 ## Install
 
@@ -61,9 +61,9 @@ const svg = toSvg(r.value.matrix);
 process.stdout.write(toText(r.value.corners["top-right"].covered));
 ```
 
-- `generate(contents, { qrVersion? })`: takes 1–4 strings (assigned cyclically) or an object with exactly the four corner keys. `qrVersion` (an integer `5`–`9`) fixes the QR version; when omitted, the smallest QR version that keeps the full reader margin is picked. Returns `{ ok: true, value }`, or `{ ok: false, error }` with `error.kind` `too-long` when the contents do not fit (any QR version, or the fixed one) and a message saying what to do. Malformed contents throw `TypeError` and invalid options throw `RangeError` (caller bugs, like the renderers' options).
+- `generate(contents, { qrVersion? })`: takes 1–4 strings (assigned cyclically) or an object with one string per corner. `qrVersion` (an integer `5`–`9`) fixes the QR version; when omitted, the smallest QR version that keeps the full reader margin is picked. Returns `{ ok: true, value }`, or `{ ok: false, error }` with `error.kind` `too-long` when the contents do not fit (any QR version, or the fixed one) and a message saying what to do. A contents list that is not 1–4 long throws `TypeError` and a `qrVersion` out of range throws `RangeError` (caller bugs, like the renderers' options). The arguments are trusted to have the declared types; only these counts and ranges are checked at run time.
 - `value` has `qrVersion`, `margin`, `mask`, `matrix`, and `corners[corner]` = `{ content, covered }`, where `covered` is the matrix with that corner's finder painted white.
-- `toSvg(matrix, { scale?, padding? })` (default 8 px per module, padding of 4 modules) and `toText(matrix, { padding? })` (default 4): pure renderers. Options that are not integers in range (`scale` at least 1, `padding` at least 0) or unknown keys throw `RangeError`.
+- `toSvg(matrix, { scale?, padding? })` (default 8 px per module, padding of 4 modules) and `toText(matrix, { padding? })` (default 4): pure renderers. Options that are not integers in range (`scale` at least 1, `padding` at least 0) throw `RangeError`.
 - `CORNERS` (the corner names in assignment order) and `SUPPORTED_QR_VERSIONS` (`[5, 6, 7, 8, 9]`).
 
 ## How it is built
