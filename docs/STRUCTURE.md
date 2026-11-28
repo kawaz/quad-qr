@@ -5,8 +5,10 @@ Dependencies flow strictly downward (core ← library ← CLI), enforced by `tes
 ```
 quad-qr/
   README.md / README-ja.md
-  package.json          exports "." = src/index.ts, bin quad-qr = src/cli/main.ts
-  justfile              test / check / example
+  package.json          @kawaz/quad-qr: exports "." = dist/index.js (+ .d.ts), bin quad-qr = dist/cli/main.js, files = dist
+  tsconfig.json         Type check of src, tests, scripts (no emit)
+  tsconfig.build.json   Emit of src to dist/ (ESM .js and .d.ts; dist/ is ignored by VCS)
+  justfile              test / check / build / example
   src/
     index.ts            Public library entry (pure, no I/O)
     generate.ts         generate(): contents schema, cyclic corner assignment, auto QR version selection, Result types

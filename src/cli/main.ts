@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 // quad-qr CLI: generates a four-finder QR code whose covered corner selects one of 1-4 contents.
 // Writes one format (text, svg, json) to stdout; diagnostics go to stderr. Saving is left to shell redirection.
 
@@ -126,4 +126,4 @@ function main(argv: readonly string[]): void {
   }
 }
 
-if (import.meta.main) main(process.argv.slice(2));
+main(process.argv.slice(2));

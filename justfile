@@ -22,6 +22,11 @@ check:
     bunx tsc -p .
     bunx oxlint src tests scripts
 
+# build the npm package contents into dist/ (ESM .js and .d.ts)
+build:
+    rm -rf dist
+    bunx tsc -p tsconfig.build.json
+
 # generate the four-site example and read it with every reader under a painted fingertip
 example:
     bun scripts/verify.ts

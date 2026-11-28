@@ -1,15 +1,38 @@
 {
-  "name": "quad-qr",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@kawaz/quad-qr",
+  "version": "0.1.0",
+  "description": "QR codes with finder patterns at all four corners: covering one corner with a fingertip reads a different content",
+  "keywords": [
+    "qr",
+    "qrcode",
+    "qr-code"
+  ],
+  "license": "MIT",
+  "author": "kawaz",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kawaz/quad-qr.git"
+  },
   "type": "module",
+  "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
   },
   "bin": {
-    "quad-qr": "src/cli/main.ts"
+    "quad-qr": "dist/cli/main.js"
   },
-  "scripts": {},
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "prepublishOnly": "just check && just test && just build"
+  },
   "dependencies": {
     "valibot": "^1.5.0"
   },

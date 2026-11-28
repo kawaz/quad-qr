@@ -6,6 +6,14 @@
 
 `https://claude.ai` / `https://openai.com` / `https://gemini.google.com` / `https://x.com` のような短い文字列 (スキーム付き、通常の大文字小文字) を想定している。TypeScript だけで書かれ、実行時の依存は入力の検査に使う [valibot](https://valibot.dev/) だけ。
 
+## インストール
+
+```sh
+npm install @kawaz/quad-qr
+```
+
+ビルド済みの ESM (`.js`) と型宣言 (`.d.ts`) を配るので、Node・Bun・ブラウザ向けのバンドラ (Vite など) から import できる。CLI は `quad-qr` として入る (`npx @kawaz/quad-qr` / `bunx @kawaz/quad-qr` でも実行できる)。
+
 ## CLI
 
 ```sh
@@ -13,9 +21,9 @@ quad-qr [--version] [--qr-version N] [--format text|svg|json] [--help] [--] TEXT
 ```
 
 ```sh
-bun src/cli/main.ts https://claude.ai https://openai.com https://gemini.google.com https://x.com
-bun src/cli/main.ts --format svg https://claude.ai https://openai.com https://gemini.google.com https://x.com > quad.svg
-bun src/cli/main.ts --qr-version 9 https://x.com
+quad-qr https://claude.ai https://openai.com https://gemini.google.com https://x.com
+quad-qr --format svg https://claude.ai https://openai.com https://gemini.google.com https://x.com > quad.svg
+quad-qr --qr-version 9 https://x.com
 ```
 
 内容を 1-4 個渡すと、隠す隅 `bottom-right` (右下)・`top-right` (右上)・`top-left` (左上)・`bottom-left` (左下) の順に繰り返して割り当てる:
@@ -39,7 +47,7 @@ QR の version (`5`-`9`) は既定では自動で選ぶ。読み取りの余裕 
 ## ライブラリ
 
 ```ts
-import { generate, toSvg, toText } from "quad-qr";
+import { generate, toSvg, toText } from "@kawaz/quad-qr";
 
 const r = generate([
   "https://claude.ai",
@@ -66,6 +74,8 @@ process.stdout.write(toText(r.value.corners["top-right"].covered));
 
 - `just test`: テストを実行する (`bun test`)
 - `just check`: 型検査 (`tsc`) と lint (`oxlint`)
+- `just build`: npm パッケージに入れる `dist/` (ESM の `.js` と `.d.ts`) を作る。`prepublishOnly` で `just check`・`just test`・`just build` が走る
+- `bun src/cli/main.ts ARGS...`: ソースから CLI を実行する
 - `bun scripts/verify.ts [TEXT...]`: 隠した状態の PNG を一時ディレクトリに描き (指先の色を数種類、ずれ 0 と 1 module)、`zxing-cpp`・`zbarimg`・OpenCV (`scripts/read_opencv.py`、`uv` で実行) で読む
 
 ## License

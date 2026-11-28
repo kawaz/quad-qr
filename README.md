@@ -6,6 +6,14 @@ A generator for QR codes with finder patterns at all four corners. Covering one 
 
 Built for short everyday strings such as `https://claude.ai`, `https://openai.com`, `https://gemini.google.com`, and `https://x.com` (normal case, with scheme). Pure TypeScript; the only runtime dependency is [valibot](https://valibot.dev/) for checking inputs.
 
+## Install
+
+```sh
+npm install @kawaz/quad-qr
+```
+
+The package ships ESM (`.js`) with type declarations (`.d.ts`), so it can be imported from Node, Bun, and browser bundlers such as Vite. The CLI is installed as `quad-qr` (or run it with `npx @kawaz/quad-qr` / `bunx @kawaz/quad-qr`).
+
 ## CLI
 
 ```sh
@@ -13,9 +21,9 @@ quad-qr [--version] [--qr-version N] [--format text|svg|json] [--help] [--] TEXT
 ```
 
 ```sh
-bun src/cli/main.ts https://claude.ai https://openai.com https://gemini.google.com https://x.com
-bun src/cli/main.ts --format svg https://claude.ai https://openai.com https://gemini.google.com https://x.com > quad.svg
-bun src/cli/main.ts --qr-version 9 https://x.com
+quad-qr https://claude.ai https://openai.com https://gemini.google.com https://x.com
+quad-qr --format svg https://claude.ai https://openai.com https://gemini.google.com https://x.com > quad.svg
+quad-qr --qr-version 9 https://x.com
 ```
 
 Pass 1–4 contents; they are assigned cyclically to the covered corners `bottom-right`, `top-right`, `top-left`, `bottom-left`:
@@ -39,7 +47,7 @@ By default the QR version (`5`–`9`) is chosen automatically: the smallest that
 ## Library
 
 ```ts
-import { generate, toSvg, toText } from "quad-qr";
+import { generate, toSvg, toText } from "@kawaz/quad-qr";
 
 const r = generate([
   "https://claude.ai",
@@ -66,6 +74,8 @@ Each corner hides a closed disc of diameter `1.3 × 7√2` (about 12.9 modules, 
 
 - `just test`: run the unit tests (`bun test`)
 - `just check`: type-check (`tsc`) and lint (`oxlint`)
+- `just build`: build `dist/` (ESM `.js` and `.d.ts`) for the npm package; `prepublishOnly` runs `just check`, `just test`, and `just build`
+- `bun src/cli/main.ts ARGS...`: run the CLI from the sources
 - `bun scripts/verify.ts [TEXT...]`: rasterize covered PNGs in a temporary directory (several fingertip colours, offsets of 0 and 1 module) and read them with `zxing-cpp`, `zbarimg`, and OpenCV (`scripts/read_opencv.py`, run with `uv`)
 
 ## License
