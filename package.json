@@ -1,6 +1,6 @@
 {
   "name": "@kawaz/quad-qr",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "QR codes with finder patterns at all four corners: covering one corner with a fingertip reads a different content",
   "keywords": [
     "qr",
