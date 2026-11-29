@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // quad-qr CLI: generates a four-finder QR code whose covered corner selects one of 1-4 contents.
-// Writes one format (text, svg, json) to stdout; diagnostics go to stderr. Saving is left to shell redirection.
+// Writes only the code in one format (text, svg, json) to stdout; stderr carries error messages only. Saving is left to shell redirection.
 
 import pkg from "../../package.json" with { type: "json" };
 import { CORNERS, generate, type Matrix, SUPPORTED_QR_VERSIONS, toSvg, toText } from "../index.js";
@@ -101,12 +101,6 @@ function main(argv: readonly string[]): void {
   }
   if (!result.ok) fail(result.error.message);
   const sym = result.value;
-
-  console.error(`QR version ${sym.qrVersion}, margin ${sym.margin}, mask ${sym.mask}`);
-  for (const c of CORNERS) {
-    const content = sym.corners[c].content;
-    console.error(`  cover ${c}: ${JSON.stringify(content)} (${new TextEncoder().encode(content).length} B)`);
-  }
 
   if (format === "svg") {
     process.stdout.write(toSvg(sym.matrix));

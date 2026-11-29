@@ -47,17 +47,16 @@ describe("CLI", () => {
     expect(contentsOf(parseDoc(await run(...contents, "--format", "json")))).toEqual(perCorner);
   });
 
-  test("json puts the corners in assignment order before the matrix, and stderr lists the corners in the same order", async () => {
+  test("json puts the corners in assignment order before the matrix", async () => {
     const r = await run("a", "b", "c", "d", "--format", "json");
     const raw = v.parse(v.record(v.string(), v.unknown()), JSON.parse(r.text));
     expect(Object.keys(raw)).toEqual(["qrVersion", "margin", "mask", "size", "corners", "matrix"]);
     expect(Object.keys(parseDoc(r).corners)).toEqual(["tl", "tr", "bl", "br"]);
-    expect(r.stderr.split("\n").slice(1, 5)).toEqual([
-      '  cover tl: "a" (1 B)',
-      '  cover tr: "b" (1 B)',
-      '  cover bl: "c" (1 B)',
-      '  cover br: "d" (1 B)',
-    ]);
+  });
+
+  test.each([[[]], [["--format", "svg"]], [["--format", "json"]]])("a successful run %p writes nothing to stderr", async (options) => {
+    const r = await run("a", "b", "c", "d", ...options);
+    expect([r.code, r.stderr]).toEqual([0, ""]);
   });
 
   test("options after contents and -- before leading-dash content", async () => {
@@ -72,10 +71,9 @@ describe("CLI", () => {
     }
   });
 
-  test("the QR version is chosen automatically and reported on stderr", async () => {
+  test("the QR version is chosen automatically", async () => {
     const short = await run("n", "--format", "json");
     expect([parseDoc(short).qrVersion, parseDoc(short).margin, parseDoc(short).size]).toEqual([6, 3, 41]);
-    expect(short.stderr).toContain("QR version 6, margin 3");
     const long = parseDoc(await run("https://gemini.google.com", "--format", "json"));
     expect([long.qrVersion, long.margin, long.size]).toEqual([9, 3, 53]);
   });
@@ -85,7 +83,6 @@ describe("CLI", () => {
       const r = await run("n", ...args, "--format", "json");
       const d = parseDoc(r);
       expect([d.qrVersion, d.margin, d.size]).toEqual([5, 2, 37]);
-      expect(r.stderr).toContain("QR version 5, margin 2");
     }
     expect(parseDoc(await run("--qr-version", "9", "https://x.com", "--format", "json")).qrVersion).toBe(9);
   });

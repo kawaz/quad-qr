@@ -29,7 +29,7 @@ quad-qr/
       geometry.ts       Corner names (tl, tr, bl, br) and their frames, four-frame rotation, 1.3x fingertip disc offsets, fixed pattern map, coverCorner()
       solve.ts          Single-pass quad-QR solver (EC=L, shared mask, single GF(2) solve)
     cli/
-      main.ts           CLI entry (text, svg, or json to stdout; diagnostics to stderr)
+      main.ts           CLI entry (the code as text, svg, or json to stdout; stderr only for errors)
   pages/
     build.ts            Bundles src/index.ts (minified ESM) inline into page.html and copies assets to pages/dist/ (ignored by VCS)
     page.html           Bilingual (EN/JA) interactive demo page template
