@@ -71,6 +71,6 @@ quad-qr --format svg https://claude.ai https://openai.com https://gemini.google.
 - `just example` (または `bun scripts/verify.ts [TEXT...]`): 隅を隠した PNG を一時ディレクトリに生成し、`zxing-cpp`・`zbarimg`・OpenCV (`scripts/read_opencv.py`、`uv` で実行) で読み取り検証を行う
 - `bun src/cli/main.ts ARGS...`: ソースから CLI を直接実行する
 
-## License
+## ライセンス
 
 [MIT License](./LICENSE) — Yoshiaki Kawazu (@kawaz)
