@@ -53,7 +53,7 @@ The solver tries masks in the order `6, 5, 0, 4, 2, 1, 7, 3` and returns the fir
 
 ### Target margin 3, falling back to 2, 1, 0
 
-The margin is the number of error-correction codewords per block left free after accounting for the disc and inter-frame clashes; it absorbs camera noise and a finger landing slightly off the finder. With margin 3 at version 9, the four target URLs read under every fingertip color at offset 0 and mostly at offset 1 module (`scripts/verify.ts`: zxing-cpp 93/96, OpenCV Aruco 96/96, zbar 65/96, OpenCV classic 68/96 over skin, black, and noise in 8 directions).
+The margin is the number of error-correction codewords per block left free after accounting for the disc and inter-frame clashes; it absorbs camera noise and a finger landing slightly off the finder. With margin 3 at version 9, the four target URLs read under nearly every fingertip color at offset 0 and mostly at offset 1 module (`scripts/verify.ts`: zxing-cpp 18/20, OpenCV Aruco 20/20, zbar 19/20, OpenCV classic 20/20 at offset 0 over white, skin, black, red, and noise on each of 4 corners; zxing-cpp 91/96, OpenCV Aruco 96/96, zbar 70/96, OpenCV classic 64/96 at offset 1 over skin, black, and noise in 8 directions).
 
 ### Format and version information
 

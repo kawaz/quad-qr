@@ -134,7 +134,7 @@ describe("generate API", () => {
   });
 
   test("target URLs land on version 9 with full margin 3 and decode cleanly", () => {
-    const urls = ["https://claude.ai", "https://openai.com", "https://gemini.google.com", "https://x.com"] as const;
+    const urls = ["https://x.com", "https://claude.ai", "https://openai.com", "https://gemini.google.com"] as const;
     const r = generate(urls);
     expect(r.ok).toBe(true);
     if (!r.ok) return;

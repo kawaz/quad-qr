@@ -3,7 +3,7 @@
 // PNG writing lives ONLY here (not in the library or CLI).
 //
 // Usage: bun scripts/verify.ts [TEXT...]
-//   Default TEXT: https://claude.ai https://openai.com https://gemini.google.com https://x.com
+//   Default TEXT: https://x.com https://claude.ai https://openai.com https://gemini.google.com
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -184,7 +184,7 @@ async function readOpencv(files: string[]): Promise<Map<string, { opencv: string
 }
 
 const argv = process.argv.slice(2);
-const contents = argv.length > 0 ? argv : ["https://claude.ai", "https://openai.com", "https://gemini.google.com", "https://x.com"];
+const contents = argv.length > 0 ? argv : ["https://x.com", "https://claude.ai", "https://openai.com", "https://gemini.google.com"];
 
 const t0 = performance.now();
 const r = generate(contents);

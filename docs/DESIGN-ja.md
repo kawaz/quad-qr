@@ -53,7 +53,7 @@ solver は mask を `6, 5, 0, 4, 2, 1, 7, 3` の順に試し、最初に解け�
 
 ### 目標の margin は 3、解けなければ 2、1、0 に下げる
 
-margin は、円と frame どうしの衝突のぶんを差し引いたあと、各 block に自由に残る誤り訂正 codeword の数だ。カメラのノイズや、指がマークから少しずれたぶんをこれで吸収する。バージョン 9 で margin 3 なら、目標の 4 つの URL は、ずれが 0 ならどの色の指先でも読め、1 module ずれてもほとんど読める (`scripts/verify.ts` で肌・黒・ノイズを 8 方向に置いた結果: zxing-cpp 93/96、OpenCV Aruco 96/96、zbar 65/96、OpenCV classic 68/96)。
+margin は、円と frame どうしの衝突のぶんを差し引いたあと、各 block に自由に残る誤り訂正 codeword の数だ。カメラのノイズや、指がマークから少しずれたぶんをこれで吸収する。バージョン 9 で margin 3 なら、目標の 4 つの URL は、ずれが 0 ならほぼどの色の指先でも読め、1 module ずれても多くが読める (`scripts/verify.ts` で白・肌・黒・赤・ノイズを 4 つの角それぞれに真上から置いた結果: zxing-cpp 18/20、OpenCV Aruco 20/20、zbar 19/20、OpenCV classic 20/20。肌・黒・ノイズを 8 方向にずらして置いた結果: zxing-cpp 91/96、OpenCV Aruco 96/96、zbar 70/96、OpenCV classic 64/96)。
 
 ### 形式情報とバージョン情報
 
