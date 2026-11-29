@@ -212,6 +212,22 @@
     tab-size: 2;
   }
   .code.has-copy pre { padding-right: 5.75rem; }
+  /* What the CLI prints: toText() draws dark half blocks for a light background, so the terminal output sits on white.
+     The webfont has no block glyphs; one system monospace font keeps spaces and blocks the same width, and line-height 1 closes the gaps between rows. */
+  .term-out {
+    overflow-x: auto;
+    width: fit-content;
+    max-width: 100%;
+    padding: 0.75rem;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 0 0 1px var(--rule-strong);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-stretch: normal;
+    font-size: 0.5rem;
+    line-height: 1;
+    letter-spacing: 0;
+  }
   .code .pill {
     position: absolute;
     top: 0.7rem;
@@ -625,6 +641,9 @@
             <span class="failed"><span lang="en">Select and copy</span><span lang="ja">選択してコピー</span></span>
           </button>
         </div>
+        <p lang="en">It prints the code in the terminal:</p>
+        <p lang="ja">端末にそのまま QR コードを描きます。</p>
+        <pre class="term-out" id="cli-output" role="img" data-label-en="The QR code printed by the command" data-label-ja="コマンドが端末に描く QR コード"></pre>
       </div>
 
       <div>
@@ -809,7 +828,7 @@
 
   // ---------- the library ----------
   const libraryUrl = URL.createObjectURL(new Blob([$("#quad-qr-lib").textContent], { type: "text/javascript" }));
-  const { CORNERS, generate, toSvg } = await import(libraryUrl);
+  const { CORNERS, generate, toSvg, toText } = await import(libraryUrl);
   URL.revokeObjectURL(libraryUrl);
 
   const rig = $("#rig");
@@ -934,6 +953,9 @@
     const command = "npx @kawaz/quad-qr";
     $("#cli-code").textContent =
       words.length === 1 ? `${command} ${words[0]}` : `${command} \\\n${words.map((word) => `  ${word}`).join(" \\\n")}`;
+    const output = $("#cli-output");
+    output.hidden = state.symbol === null;
+    if (state.symbol !== null) output.textContent = toText(state.symbol.matrix).replace(/\n$/, "");
 
     const lines = [
       'import { generate, toSvg } from "@kawaz/quad-qr";\n\n',
