@@ -393,18 +393,6 @@
   .use { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 4vw, 3.5rem); margin-top: 2.5rem; align-items: start; }
   .use > div > * + * { margin-top: 1rem; }
   .use > div > h3 + * { margin-top: 0.8rem; }
-  .cycles { display: grid; grid-template-columns: repeat(4, max-content); gap: 0.75rem clamp(1rem, 3vw, 2rem); margin-top: 1rem; }
-  .cycle { display: grid; gap: 0.45rem; font-size: 0.8125rem; color: var(--graphite); }
-  .cycle-grid {
-    display: grid;
-    grid-template: repeat(2, 1.9rem) / repeat(2, 1.9rem);
-    gap: 3px;
-    font-family: var(--mono);
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: var(--ink);
-  }
-  .cycle-grid span { display: grid; place-items: center; background: var(--surface); box-shadow: 0 0 0 1px var(--rule-strong); }
   .api { display: grid; gap: 0.9rem; }
   .api dt { font-family: var(--mono); font-stretch: 80%; font-size: 0.8125rem; font-weight: 600; overflow-wrap: anywhere; }
   .api dd { margin-top: 0.15rem; font-size: 0.95rem; }
@@ -452,7 +440,6 @@
   @media (max-width: 30rem) {
     body { font-size: 1rem; }
     .top-links { gap: 0.8rem; }
-    .cycles { grid-template-columns: repeat(2, max-content); }
     th, td { padding-right: 0.5rem; }
     .bar-track { display: none; }
   }
@@ -637,28 +624,6 @@
             <span class="done"><span lang="en">Copied</span><span lang="ja">コピーしました</span></span>
             <span class="failed"><span lang="en">Select and copy</span><span lang="ja">選択してコピー</span></span>
           </button>
-        </div>
-        <p lang="en">Without <code>--format</code> the code is drawn in the terminal with Unicode half blocks; <code>svg</code> and <code>json</code> are the other formats. <code>--qr-version</code> fixes the QR version from 5 to 9 instead of picking the smallest that fits.</p>
-        <p lang="ja"><code>--format</code> を付けなければ、Unicode の半ブロックで端末に描きます。ほかに <code>svg</code> と <code>json</code> を選べます。<code>--qr-version</code> を付けると、入る最小の version を選ぶ代わりに QR の version を 5〜9 のどれかに固定します。</p>
-        <p lang="en">Pass 1 to 4 contents. They go to the corners in reading order (top-left, top-right, bottom-left, bottom-right), and fewer than four repeat:</p>
-        <p lang="ja">内容は 1〜4 個渡します。読む順 (左上、右上、左下、右下) に隅へ割り当て、4 個より少ないときは繰り返します。</p>
-        <div class="cycles">
-          <figure class="cycle">
-            <div class="cycle-grid" role="img" data-label-en="A in all four corners" data-label-ja="4 隅とも A"><span>A</span><span>A</span><span>A</span><span>A</span></div>
-            <figcaption><code>A</code></figcaption>
-          </figure>
-          <figure class="cycle">
-            <div class="cycle-grid" role="img" data-label-en="Top-left A, top-right B, bottom-left A, bottom-right B" data-label-ja="左上 A、右上 B、左下 A、右下 B"><span>A</span><span>B</span><span>A</span><span>B</span></div>
-            <figcaption><code>A B</code></figcaption>
-          </figure>
-          <figure class="cycle">
-            <div class="cycle-grid" role="img" data-label-en="Top-left A, top-right B, bottom-left C, bottom-right A" data-label-ja="左上 A、右上 B、左下 C、右下 A"><span>A</span><span>B</span><span>C</span><span>A</span></div>
-            <figcaption><code>A B C</code></figcaption>
-          </figure>
-          <figure class="cycle">
-            <div class="cycle-grid" role="img" data-label-en="Top-left A, top-right B, bottom-left C, bottom-right D" data-label-ja="左上 A、右上 B、左下 C、右下 D"><span>A</span><span>B</span><span>C</span><span>D</span></div>
-            <figcaption><code>A B C D</code></figcaption>
-          </figure>
         </div>
       </div>
 
@@ -966,9 +931,9 @@
     const words = args.map(shellWord);
     // The CLI takes "--" before contents that start with "-".
     if (args.some((text) => text.startsWith("-"))) words.unshift("--");
-    const command = "npx @kawaz/quad-qr --format svg";
+    const command = "npx @kawaz/quad-qr";
     $("#cli-code").textContent =
-      words.length === 1 ? `${command} ${words[0]} > quad.svg` : `${command} \\\n${words.map((word) => `  ${word}`).join(" \\\n")} > quad.svg`;
+      words.length === 1 ? `${command} ${words[0]}` : `${command} \\\n${words.map((word) => `  ${word}`).join(" \\\n")}`;
 
     const lines = [
       'import { generate, toSvg } from "@kawaz/quad-qr";\n\n',
