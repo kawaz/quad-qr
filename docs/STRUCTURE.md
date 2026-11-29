@@ -19,7 +19,7 @@ quad-qr/
       layout.ts         QR cell roles, zig-zag data placement, format/version BCH words, masks
     quad/
       gf2.ts            Bit-packed GF(2) Gaussian elimination
-      geometry.ts       Four-frame rotation, 1.3x fingertip disc offsets, fixed pattern map
+      geometry.ts       Corner names (tl, tr, bl, br) and their frames, four-frame rotation, 1.3x fingertip disc offsets, fixed pattern map
       solve.ts          Single-pass quad-QR solver (EC=L, shared mask, 1 GF(2) solve)
     cli/
       main.ts           CLI entry (one of text, svg, json to stdout)

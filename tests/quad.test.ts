@@ -9,7 +9,7 @@ import { CORNERS, generate, type QuadSymbol } from "../src/index.ts";
 import { formatBitsL, layoutFor, Role, versionBits } from "../src/qr/layout.ts";
 import { rsEncode } from "../src/qr/rs.ts";
 import { alignmentPositions, blockLayout, SUPPORTED_QR_VERSIONS, symbolSize } from "../src/qr/tables.ts";
-import { COVER_OFFSETS, coverCells, frameToM, frameView, quadGeometry } from "../src/quad/geometry.ts";
+import { COVER_OFFSETS, coverCells, FRAME_OF_CORNER, frameToM, frameView, quadGeometry } from "../src/quad/geometry.ts";
 import { flipBit, Gf2System } from "../src/quad/gf2.ts";
 import { solveQuad, TARGET_MARGIN } from "../src/quad/solve.ts";
 import { decodeMatrix, rsDecode } from "./decode.ts";
@@ -23,7 +23,8 @@ const coverPaints: Array<(r: number, c: number) => number> = [
 
 function expectSymbolReads(s: QuadSymbol, expected: Record<string, string>): void {
   const cap = Math.floor(blockLayout(s.qrVersion).ecPerBlock / 2);
-  CORNERS.forEach((corner, k) => {
+  CORNERS.forEach((corner) => {
+    const k = FRAME_OF_CORNER[corner];
     expect(s.corners[corner].content).toBe(expected[corner] ?? "");
     for (const paint of coverPaints) {
       const d = decodeMatrix(frameView(s.matrix, k, paint));
@@ -85,10 +86,11 @@ describe("GF(2) elimination", () => {
 });
 
 describe("geometry and fingertip cover", () => {
-  test("frame rotation maps bottom-right to CORNERS in order", () => {
+  test("each corner's frame puts that corner of M at the frame's bottom-right", () => {
     const n = 37;
-    expect([0, 1, 2, 3].map((k) => frameToM(n, k, n - 1, n - 1))).toEqual([(n - 1) * n + (n - 1), n - 1, 0, (n - 1) * n]);
-    expect(CORNERS).toEqual(["bottom-right", "top-right", "top-left", "bottom-left"]);
+    const cellOfCorner = { tl: 0, tr: n - 1, bl: (n - 1) * n, br: (n - 1) * n + (n - 1) };
+    expect(CORNERS).toEqual(["tl", "tr", "bl", "br"]);
+    for (const corner of CORNERS) expect(frameToM(n, FRAME_OF_CORNER[corner], n - 1, n - 1)).toBe(cellOfCorner[corner]);
   });
 
   test("default fingertip disc hides 95 modules including the 8x8 finder+separator", () => {
@@ -118,10 +120,10 @@ describe("geometry and fingertip cover", () => {
 
 describe("generate API", () => {
   test.each([
-    [["q"], { "bottom-right": "q", "top-right": "q", "top-left": "q", "bottom-left": "q" }],
-    [["a", "b"], { "bottom-right": "a", "top-right": "b", "top-left": "a", "bottom-left": "b" }],
-    [["a", "b", "c"], { "bottom-right": "a", "top-right": "b", "top-left": "c", "bottom-left": "a" }],
-    [["n", "e", "s", "w"], { "bottom-right": "n", "top-right": "e", "top-left": "s", "bottom-left": "w" }],
+    [["q"], { tl: "q", tr: "q", bl: "q", br: "q" }],
+    [["a", "b"], { tl: "a", tr: "b", bl: "a", br: "b" }],
+    [["a", "b", "c"], { tl: "a", tr: "b", bl: "c", br: "a" }],
+    [["n", "e", "s", "w"], { tl: "n", tr: "e", bl: "s", br: "w" }],
   ])("%p assigns cyclically and decodes under every cover paint", (contents, expected) => {
     const r = generate(contents);
     expect(r.ok).toBe(true);
@@ -138,11 +140,11 @@ describe("generate API", () => {
     if (!r.ok) return;
     expect(r.value.qrVersion).toBe(9);
     expect(r.value.margin).toBe(3);
-    expectSymbolReads(r.value, { "bottom-right": urls[0], "top-right": urls[1], "top-left": urls[2], "bottom-left": urls[3] });
+    expectSymbolReads(r.value, { tl: urls[0], tr: urls[1], bl: urls[2], br: urls[3] });
   });
 
   test("per-corner object and UTF-8 contents", () => {
-    const contents = { "bottom-right": "https://a.io", "top-right": "こんにちは", "top-left": "", "bottom-left": "w3" };
+    const contents = { tl: "https://a.io", tr: "こんにちは", bl: "", br: "w3" };
     const r = generate(contents);
     expect(r.ok).toBe(true);
     if (r.ok) expectSymbolReads(r.value, contents);
@@ -154,10 +156,10 @@ describe("generate API", () => {
     if (!r.ok) return;
     expect([r.value.qrVersion, r.value.margin]).toEqual([6, TARGET_MARGIN]);
     expect(solveQuad(5, ["claude.ai", "openai.com", "x.com", "a.io"], TARGET_MARGIN)).toBeUndefined();
-    expectSymbolReads(r.value, { "bottom-right": "claude.ai", "top-right": "openai.com", "top-left": "x.com", "bottom-left": "a.io" });
-    CORNERS.forEach((corner, k) => {
+    expectSymbolReads(r.value, { tl: "claude.ai", tr: "openai.com", bl: "x.com", br: "a.io" });
+    CORNERS.forEach((corner) => {
       const geo = quadGeometry(r.value.qrVersion);
-      const map = geo.frameCell[k];
+      const map = geo.frameCell[FRAME_OF_CORNER[corner]];
       const finder = new Set<number>();
       for (let dr = 0; dr < 7; dr++) for (let dc = 0; dc < 7; dc++) finder.add(map?.[(geo.size - 1 - dr) * geo.size + (geo.size - 1 - dc)] ?? -1);
       const cover = finder;
@@ -190,7 +192,7 @@ describe("generate API", () => {
     }
     const v5 = generate(contents, { qrVersion: 5 });
     expect(v5.ok && v5.value.margin).toBe(2);
-    if (v5.ok) expectSymbolReads(v5.value, { "bottom-right": "claude.ai", "top-right": "openai.com", "top-left": "x.com", "bottom-left": "a.io" });
+    if (v5.ok) expectSymbolReads(v5.value, { tl: "claude.ai", tr: "openai.com", bl: "x.com", br: "a.io" });
     expect(generate(contents, {})).toEqual(generate(contents));
   });
 

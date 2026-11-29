@@ -26,9 +26,9 @@ quad-qr --format svg https://claude.ai https://openai.com https://gemini.google.
 quad-qr --qr-version 9 https://x.com
 ```
 
-Pass 1–4 contents; they are assigned cyclically to the covered corners `bottom-right`, `top-right`, `top-left`, `bottom-left`:
+Pass 1–4 contents; they are assigned cyclically, in reading order, to the covered corners `tl` (top-left), `tr` (top-right), `bl` (bottom-left), `br` (bottom-right):
 
-| contents | bottom-right | top-right | top-left | bottom-left |
+| contents | `tl` | `tr` | `bl` | `br` |
 |---|---|---|---|---|
 | `A` | A | A | A | A |
 | `A B` | A | B | A | B |
@@ -39,10 +39,10 @@ Options:
 
 - `--version`: show the quad-qr version
 - `--qr-version N`: fix the QR version (`5`–`9`); fails if the contents do not fit it instead of picking a larger one
-- `--format FORMAT`: one of `text` (default; Unicode half blocks for a light background), `svg` (8 px per module), `json` (`qrVersion`, `margin`, `mask`, `size`, `0`/`1` rows of the matrix, and the content of each corner)
+- `--format FORMAT`: one of `text` (default; Unicode half blocks for a light background), `svg` (8 px per module), `json` (`qrVersion`, `margin`, `mask`, `size`, `corners` with the content of each corner in `tl`, `tr`, `bl`, `br` order, and `matrix` as `0`/`1` rows last)
 - `--help`: show the usage
 
-By default the QR version (`5`–`9`) is chosen automatically: the smallest that keeps the full reader margin, so short contents get larger modules. Output goes to `stdout` with a 4-module padding around it; redirect it to save a file. QR version, margin, mask, and each corner's content go to `stderr`. Invalid arguments exit with status `2` and a message on `stderr`.
+By default the QR version (`5`–`9`) is chosen automatically: the smallest that keeps the full reader margin, so short contents get larger modules. Output goes to `stdout` with a 4-module padding around it; redirect it to save a file. QR version, margin, mask, and each corner's content (in `tl`, `tr`, `bl`, `br` order) go to `stderr`. Invalid arguments exit with status `2` and a message on `stderr`.
 
 ## Library
 
@@ -58,13 +58,13 @@ const r = generate([
 if (!r.ok) throw new Error(r.error.message);
 
 const svg = toSvg(r.value.matrix);
-process.stdout.write(toText(r.value.corners["top-right"].covered));
+process.stdout.write(toText(r.value.corners.tr.covered));
 ```
 
-- `generate(contents, { qrVersion? })`: takes 1–4 strings (assigned cyclically) or an object with one string per corner. `qrVersion` (an integer `5`–`9`) fixes the QR version; when omitted, the smallest QR version that keeps the full reader margin is picked. Returns `{ ok: true, value }`, or `{ ok: false, error }` with `error.kind` `too-long` when the contents do not fit (any QR version, or the fixed one) and a message saying what to do. A contents list that is not 1–4 long throws `TypeError` and a `qrVersion` out of range throws `RangeError` (caller bugs, like the renderers' options). The arguments are trusted to have the declared types; only these counts and ranges are checked at run time.
-- `value` has `qrVersion`, `margin`, `mask`, `matrix`, and `corners[corner]` = `{ content, covered }`, where `covered` is the matrix with that corner's finder painted white.
+- `generate(contents, { qrVersion? })`: takes 1–4 strings (assigned cyclically to `tl`, `tr`, `bl`, `br`) or an object `{ tl, tr, bl, br }` with one string per corner. `qrVersion` (an integer `5`–`9`) fixes the QR version; when omitted, the smallest QR version that keeps the full reader margin is picked. Returns `{ ok: true, value }`, or `{ ok: false, error }` with `error.kind` `too-long` when the contents do not fit (any QR version, or the fixed one) and a message saying what to do. A contents list that is not 1–4 long throws `TypeError` and a `qrVersion` out of range throws `RangeError` (caller bugs, like the renderers' options). The arguments are trusted to have the declared types; only these counts and ranges are checked at run time.
+- `value` has `qrVersion`, `margin`, `mask`, `corners[corner]` = `{ content, covered }`, and `matrix`, where `covered` is the matrix with that corner's finder painted white.
 - `toSvg(matrix, { scale?, padding? })` (default 8 px per module, padding of 4 modules) and `toText(matrix, { padding? })` (default 4): pure renderers. Options that are not integers in range (`scale` at least 1, `padding` at least 0) throw `RangeError`.
-- `CORNERS` (the corner names in assignment order) and `SUPPORTED_QR_VERSIONS` (`[5, 6, 7, 8, 9]`).
+- `CORNERS` (the corner names in assignment order, `["tl", "tr", "bl", "br"]`) and `SUPPORTED_QR_VERSIONS` (`[5, 6, 7, 8, 9]`).
 
 ## How it is built
 

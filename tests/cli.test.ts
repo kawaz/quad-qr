@@ -20,8 +20,8 @@ const JsonDoc = v.strictObject({
   margin: v.number(),
   mask: v.number(),
   size: v.number(),
+  corners: v.strictObject({ tl: Corner, tr: Corner, bl: Corner, br: Corner }),
   matrix: v.array(v.string()),
-  corners: v.strictObject({ "bottom-right": Corner, "top-right": Corner, "top-left": Corner, "bottom-left": Corner }),
 });
 type JsonDoc = v.InferOutput<typeof JsonDoc>;
 
@@ -31,10 +31,10 @@ function parseDoc(r: Run): JsonDoc {
 }
 
 const contentsOf = (d: JsonDoc): string[] => [
-  d.corners["bottom-right"].content,
-  d.corners["top-right"].content,
-  d.corners["top-left"].content,
-  d.corners["bottom-left"].content,
+  d.corners.tl.content,
+  d.corners.tr.content,
+  d.corners.bl.content,
+  d.corners.br.content,
 ];
 
 describe("CLI", () => {
@@ -45,6 +45,19 @@ describe("CLI", () => {
     [["n", "e", "s", "w"], ["n", "e", "s", "w"]],
   ])("%p assigns cyclically", async (contents, perCorner) => {
     expect(contentsOf(parseDoc(await run(...contents, "--format", "json")))).toEqual(perCorner);
+  });
+
+  test("json puts the corners in assignment order before the matrix, and stderr lists the corners in the same order", async () => {
+    const r = await run("a", "b", "c", "d", "--format", "json");
+    const raw = v.parse(v.record(v.string(), v.unknown()), JSON.parse(r.text));
+    expect(Object.keys(raw)).toEqual(["qrVersion", "margin", "mask", "size", "corners", "matrix"]);
+    expect(Object.keys(parseDoc(r).corners)).toEqual(["tl", "tr", "bl", "br"]);
+    expect(r.stderr.split("\n").slice(1, 5)).toEqual([
+      '  cover tl: "a" (1 B)',
+      '  cover tr: "b" (1 B)',
+      '  cover bl: "c" (1 B)',
+      '  cover br: "d" (1 B)',
+    ]);
   });
 
   test("options after contents and -- before leading-dash content", async () => {

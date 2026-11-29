@@ -13,6 +13,7 @@ import { deflateSync } from "node:zlib";
 import * as v from "valibot";
 import { readBarcodes } from "zxing-wasm/reader";
 import { CORNERS, generate, type Matrix } from "../src/index.ts";
+import { FRAME_OF_CORNER } from "../src/quad/geometry.ts";
 import { COVER_RADIUS } from "../src/quad/geometry.ts";
 
 type Raster = { width: number; height: number; channels: 1 | 3; data: Uint8Array };
@@ -205,7 +206,8 @@ try {
 
   // Offset 0: all 5 styles x 4 corners
   for (const style of STYLES) {
-    for (const [k, corner] of CORNERS.entries()) {
+    for (const corner of CORNERS) {
+      const k = FRAME_OF_CORNER[corner];
       const file = join(dir, `s0-${style}-${corner}.png`);
       await Bun.write(file, encodePng(paintCover(base, sym.matrix.size, k, style, 1 + k, [0, 0])));
       jobs.push({ file, group: `offset 0 / ${style}`, expected: sym.corners[corner].content });
@@ -214,9 +216,10 @@ try {
   // Offset 1 module (all 8 directions): skin, black, noise x 4 corners
   for (const style of ["skin", "black", "noise"] as const) {
     for (const [dname, dv, dh] of DIRECTIONS) {
-      for (const [k, corner] of CORNERS.entries()) {
-        const bottom = k === 0 || k === 3;
-        const right = k === 0 || k === 1;
+      for (const corner of CORNERS) {
+        const k = FRAME_OF_CORNER[corner];
+        const bottom = corner === "bl" || corner === "br";
+        const right = corner === "tr" || corner === "br";
         const shift: [number, number] = [bottom ? -dv : dv, right ? -dh : dh];
         const file = join(dir, `s1-${style}-${dname.replaceAll("/", "_")}-${corner}.png`);
         await Bun.write(file, encodePng(paintCover(base, sym.matrix.size, k, style, 1 + k, shift)));

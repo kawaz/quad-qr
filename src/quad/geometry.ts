@@ -2,13 +2,20 @@
 //
 // Frame k is M rotated clockwise k times. With the corner of M at frame k's bottom-right covered by a fingertip
 // disc, a reader sees three finders and decodes frame k as a standard QR symbol.
-// Covered corner order: 0 = bottom-right, 1 = top-right, 2 = top-left, 3 = bottom-left.
+// Frame numbers follow the rotation (FRAME_OF_CORNER); they are not the order contents are assigned in (CORNERS).
 
 import { type Layout, layoutFor, Role } from "../qr/layout.js";
 import type { Matrix } from "../qr/tables.js";
 
-export const CORNERS = ["bottom-right", "top-right", "top-left", "bottom-left"] as const;
+/**
+ * The four corners of the symbol in the order 1-4 contents are assigned to them (reading order):
+ * `tl` = top-left, `tr` = top-right, `bl` = bottom-left, `br` = bottom-right.
+ */
+export const CORNERS = ["tl", "tr", "bl", "br"] as const;
+/** A corner of the symbol: `tl` = top-left, `tr` = top-right, `bl` = bottom-left, `br` = bottom-right. */
 export type Corner = (typeof CORNERS)[number];
+/** The frame in which each corner of M sits at the bottom-right (frame k = M rotated clockwise k times). */
+export const FRAME_OF_CORNER: Readonly<Record<Corner, number>> = { br: 0, tr: 1, tl: 2, bl: 3 };
 export const FRAME_COUNT = 4;
 
 /** Fingertip cover disc centred on a corner's 7x7 finder: diameter = 1.3 x finder diagonal (~12.9 modules, 95 cells). */
@@ -118,11 +125,11 @@ export function frameView(m: Matrix, k: number, paint: (r: number, c: number) =>
   return { size: m.size, modules };
 }
 
-/** M with corner k's finder (the 7x7 marker, not the separator or the rest of the fingertip disc) painted white, in M's own orientation. */
-export function coverCorner(m: Matrix, k: number): Matrix {
+/** M with the corner's finder (the 7x7 marker, not the separator or the rest of the fingertip disc) painted white, in M's own orientation. */
+export function coverCorner(m: Matrix, corner: Corner): Matrix {
   const geo = quadGeometry((m.size - 17) / 4);
-  const map = geo.frameCell[k];
-  if (map === undefined) throw new RangeError(`frame ${k} out of range`);
+  const map = geo.frameCell[FRAME_OF_CORNER[corner]];
+  if (map === undefined) throw new RangeError(`no frame for corner ${corner}`);
   const modules = m.modules.slice();
   for (let dr = 0; dr < 7; dr++) {
     for (let dc = 0; dc < 7; dc++) modules[map[(m.size - 1 - dr) * m.size + (m.size - 1 - dc)] ?? 0] = 0;

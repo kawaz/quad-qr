@@ -2,7 +2,7 @@
 
 The goal: someone who knows nothing about the trick reads the code with a phone camera, covers one corner's finder with a fingertip, and reliably reads a different short URL (about 30 bytes at most). Maximising capacity is not a goal. The choices below are fixed because a user never tunes them; only the QR version and the rendering size are options.
 
-The symbol M is read in four orientations. Frame k is M rotated clockwise k times; its bottom-right corner is covered, and a reader decodes the remaining three finders as a standard QR code. The four frames' requirements on M form one GF(2) linear system.
+The symbol M is read in four orientations. Frame k is M rotated clockwise k times; its bottom-right corner is covered, and a reader decodes the remaining three finders as a standard QR code. The four frames' requirements on M form one GF(2) linear system. Frame numbers follow the rotation (`br` = 0, `tr` = 1, `tl` = 2, `bl` = 3) and are looked up by corner name; contents are assigned in reading order `tl`, `tr`, `bl`, `br`, which is a separate order.
 
 ## Choices and reasons
 

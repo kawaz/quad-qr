@@ -16,8 +16,9 @@ const HELP = `quad-qr - QR code with finders in all four corners; covering one c
 Usage: quad-qr [--version] [--qr-version N] [--format ${FORMATS.join("|")}] [--help] [--] TEXT...
 
 Arguments:
-  TEXT...           1-4 contents assigned cyclically to ${CORNERS.join(", ")}
-                    (1 -> 1111, 2 -> 1212, 3 -> 1231, 4 -> 1234). Use -- before text starting with --.
+  TEXT...           1-4 contents assigned cyclically to the covered corners ${CORNERS.join(", ")}
+                    (top-left, top-right, bottom-left, bottom-right; 1 -> 1111, 2 -> 1212, 3 -> 1231, 4 -> 1234).
+                    Use -- before text starting with --.
 
 Options:
   --version         show the quad-qr version
@@ -115,8 +116,8 @@ function main(argv: readonly string[]): void {
       margin: sym.margin,
       mask: sym.mask,
       size: sym.matrix.size,
-      matrix: matrixRows(sym.matrix),
       corners: Object.fromEntries(CORNERS.map((c) => [c, { content: sym.corners[c].content }])),
+      matrix: matrixRows(sym.matrix),
     };
     process.stdout.write(`${JSON.stringify(doc, null, 2)}\n`);
   } else {
