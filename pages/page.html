@@ -66,15 +66,15 @@
     --tl: #2563eb;
     --tr: #0f9d7a;
     --bl: #d97706;
-    --br: #e85d2a;
-    --tl-disc: #5b8def;
-    --tr-disc: #34c39f;
-    --bl-disc: #f3b230;
-    --br-disc: #f59a72;
+    --br: #7c4dcc;
+    --tl-disc: #cdd5e3;
+    --tr-disc: #cbdcd5;
+    --bl-disc: #e5dcc8;
+    --br-disc: #d9d2e6;
     --tl-lit: #8fb0ff;
     --tr-lit: #5fd6b3;
     --bl-lit: #f5b94a;
-    --br-lit: #ff9a70;
+    --br-lit: #b69cf5;
     --sans: "Archivo", "Hiragino Sans", "BIZ UDPGothic", "Yu Gothic UI", "Noto Sans JP", "Noto Sans CJK JP", Meiryo, system-ui, sans-serif;
     --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     --gutter: clamp(1.25rem, 4vw, 3rem);
@@ -475,9 +475,9 @@
         <span lang="ja"><span class="line">1 つの QR コードに、</span><span class="line">4 つの内容。</span></span>
       </h1>
       <p class="lede" lang="en">quad-qr generates QR codes with a finder pattern in all four corners. Cover one corner with a fingertip, and a phone camera reads the content assigned to that corner.</p>
-      <p class="lede" lang="ja">quad-qr は、4 隅すべてに位置検出パターン (finder) を置いた QR コードを作ります。隅を 1 つ指先で隠すと、スマホのカメラはその隅に割り当てた内容を読みます。</p>
+      <p class="lede" lang="ja">quad-qr は、4 つの角すべてに四角いマークを置いた QR コードを作ります。角を 1 つ指先で隠すと、スマホのカメラはその角に割り当てた内容を読みます。</p>
       <p class="try" lang="en">Try it on this one: point a phone camera at the code and put a fingertip on a corner. On screen, the corners take turns being covered, and editing a content covers its corner. The four contents are yours to edit.</p>
-      <p class="try" lang="ja">この QR コードで試せます。スマホのカメラを向けて、隅を 1 つ指先で隠してください。画面の上では隠す隅が順に切り替わり、内容を書き換えている間はその隅を隠します。4 つの内容は書き換えられます。</p>
+      <p class="try" lang="ja">この QR コードで試せます。スマホのカメラを向けて、角を 1 つ指先で隠してください。画面の上では隠す角が順に切り替わり、内容を書き換えている間はその角を隠します。4 つの内容は書き換えられます。</p>
       <div class="install code has-copy">
         <pre id="install-code">npm install @kawaz/quad-qr</pre>
         <button class="pill" type="button" data-copy="install-code">
@@ -548,7 +548,7 @@
       <span lang="ja">1 つの模様が 4 通りに読める仕組み</span>
     </h2>
     <p class="intro" lang="en">Here is the code above with each corner covered in turn. A reader takes the covered corner as the bottom-right, the one corner where a standard QR code has no finder, so it reads each of the four a quarter turn apart.</p>
-    <p class="intro" lang="ja">上の QR コードの隅を 1 つずつ隠した 4 通りです。リーダーは隠した隅を右下とみなします。標準の QR コードで finder が無い、ただ 1 つの隅です。そのため 4 通りを、90° ずつ違う向きで読みます。</p>
+    <p class="intro" lang="ja">上の QR コードの角を 1 つずつ隠した 4 通りです。リーダーは隠した角を右下とみなします。普通の QR コードで四角いマークが無い、ただ 1 つの角です。そのため 4 通りを、90° ずつ違う向きで読みます。</p>
 
     <div class="frames" id="frames">
       <figure data-corner="tl">
@@ -575,9 +575,9 @@
 
     <div class="reasons">
       <div>
-        <h3><span lang="en">The covered corner sets the orientation</span><span lang="ja">隠した隅が向きを決める</span></h3>
+        <h3><span lang="en">The covered corner sets the orientation</span><span lang="ja">隠した角が向きを決める</span></h3>
         <p lang="en">A standard QR code has finders in three corners, and a reader takes the corner without one as the bottom-right. quad-qr puts a finder in every corner, so the one you cover decides which way up the code is read.</p>
-        <p lang="ja">標準の QR コードは 3 つの隅に finder があり、リーダーは finder の無い隅を右下として読みます。quad-qr は 4 隅すべてに finder を置くので、どの隅を隠すかで読む向きが決まります。</p>
+        <p lang="ja">普通の QR コードは 3 つの角に四角いマークがあり、リーダーはマークの無い角を右下として読みます。quad-qr は 4 つの角すべてにマークを置くので、どの角を隠すかで読む向きが決まります。</p>
       </div>
       <div>
         <h3><span lang="en">Four orientations, solved as one</span><span lang="ja">4 つの向きをまとめて解く</span></h3>
@@ -587,11 +587,11 @@
       <div>
         <h3><span lang="en">Error correction takes what the finger hides</span><span lang="ja">指の下は誤り訂正に任せる</span></h3>
         <p lang="en">Skin, shadow, black: what shows under a finger is unknown, so nothing is assumed about it. Every codeword touched by a disc of about 12.9 modules around the finder is left to Reed-Solomon error correction.</p>
-        <p lang="ja">指の下に何が写るか (肌、影、黒) は分からないので、値を仮定しません。finder を中心とする直径約 12.9 module の円に触れる codeword は、すべて Reed-Solomon の誤り訂正に任せます。</p>
+        <p lang="ja">指の下に何が写るか (肌、影、黒) は分からないので、値を仮定しません。角の四角いマークを中心とする直径約 12.9 module の円に触れる codeword は、すべて Reed-Solomon の誤り訂正に任せます。</p>
       </div>
     </div>
     <p class="after" lang="en">The reasons behind each fixed choice are written down in <a href="https://github.com/kawaz/quad-qr/blob/main/docs/DESIGN.md">DESIGN.md</a>.</p>
-    <p class="after" lang="ja">固定した選択それぞれの理由は <a href="https://github.com/kawaz/quad-qr/blob/main/docs/DESIGN.md">DESIGN.md</a> に書いてあります。</p>
+    <p class="after" lang="ja">固定した選択それぞれの理由は <a href="https://github.com/kawaz/quad-qr/blob/main/docs/DESIGN-ja.md">DESIGN-ja.md</a> に書いてあります。</p>
   </div>
   </section>
 
@@ -636,7 +636,7 @@
           <div>
             <dt>generate(contents, { qrVersion? })</dt>
             <dd lang="en">Takes 1 to 4 strings, or one string per corner. Returns <code>{ ok: true, value }</code>, or <code>{ ok: false, error }</code> when the contents do not fit.</dd>
-            <dd lang="ja">1〜4 個の文字列か、隅ごとに 1 つの文字列を受けます。返り値は <code>{ ok: true, value }</code>、内容が入りきらないときは <code>{ ok: false, error }</code> です。</dd>
+            <dd lang="ja">1〜4 個の文字列か、角ごとに 1 つの文字列を受けます。返り値は <code>{ ok: true, value }</code>、内容が入りきらないときは <code>{ ok: false, error }</code> です。</dd>
           </div>
           <div>
             <dt>toSvg(matrix, { scale?, padding? })</dt>
@@ -682,7 +682,7 @@
           <thead>
             <tr>
               <th scope="col"><span lang="en">Reader</span><span lang="ja">リーダー</span></th>
-              <th scope="col"><span lang="en">Cover centred on the finder</span><span lang="ja">覆いが finder の真上</span></th>
+              <th scope="col"><span lang="en">Cover centred on the finder</span><span lang="ja">覆いがマークの真上</span></th>
               <th scope="col"><span lang="en">Cover 1 module off centre</span><span lang="ja">覆いが 1 module ずれた位置</span></th>
             </tr>
           </thead>
@@ -710,7 +710,7 @@
           </tbody>
         </table>
         <p class="small table-note" lang="en">Rendered images given straight to each reader library, not photographs taken through a camera. The code holds <code>https://claude.ai</code>, <code>https://openai.com</code>, <code>https://gemini.google.com</code>, and <code>https://x.com</code> at QR version 9, with one corner hidden under a painted disc. Centred: 5 fills (white, skin, black, red, noise) on each of 4 corners. Off centre: 3 fills (skin, black, noise) in 8 directions on each of 4 corners. The repository's <code>scripts/verify.ts</code> reproduces the numbers.</p>
-        <p class="small table-note" lang="ja">カメラで撮った写真ではなく、描画した画像を各リーダーのライブラリに直接渡した結果です。QR コードの内容は <code>https://claude.ai</code>、<code>https://openai.com</code>、<code>https://gemini.google.com</code>、<code>https://x.com</code> (QR version 9) で、隅を 1 つ、塗りつぶした円で隠しています。真上: 塗り 5 種 (白、肌、黒、赤、ノイズ) を 4 隅それぞれに。ずれた位置: 塗り 3 種 (肌、黒、ノイズ) を 8 方向、4 隅それぞれに。リポジトリの <code>scripts/verify.ts</code> で同じ数字を再現できます。</p>
+        <p class="small table-note" lang="ja">カメラで撮った写真ではなく、描画した画像を各リーダーのライブラリに直接渡した結果です。QR コードの内容は <code>https://claude.ai</code>、<code>https://openai.com</code>、<code>https://gemini.google.com</code>、<code>https://x.com</code> (QR version 9) で、角を 1 つ、塗りつぶした円で隠しています。真上: 塗り 5 種 (白、肌、黒、赤、ノイズ) を 4 角それぞれに。ずれた位置: 塗り 3 種 (肌、黒、ノイズ) を 8 方向、4 角それぞれに。リポジトリの <code>scripts/verify.ts</code> で同じ数字を再現できます。</p>
       </div>
     </div>
   </div>
