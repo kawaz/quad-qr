@@ -2,11 +2,9 @@
 
 > English | [日本語](./README-ja.md)
 
-A generator for QR codes with finder patterns at all four corners. Covering one corner with a fingertip changes the orientation a phone camera detects, so each covered corner reads as a different content.
+A zero-dependency TypeScript library (with a CLI) for generating QR codes with finder patterns at all four corners. Covering one corner with a fingertip changes the orientation a phone camera detects, so each covered corner reads as a different content.
 
-Built for short everyday strings such as `https://claude.ai`, `https://openai.com`, `https://gemini.google.com`, and `https://x.com` (normal case, with scheme). Pure TypeScript with no runtime dependency.
-
-Demo page: https://kawaz.github.io/quad-qr/
+Demo: https://kawaz.github.io/quad-qr/
 
 ## Install
 
@@ -14,72 +12,65 @@ Demo page: https://kawaz.github.io/quad-qr/
 npm install @kawaz/quad-qr
 ```
 
-The package ships ESM (`.js`) with type declarations (`.d.ts`), so it can be imported from Node, Bun, and browser bundlers such as Vite. The CLI is installed as `quad-qr` (or run it with `npx @kawaz/quad-qr` / `bunx @kawaz/quad-qr`).
+The package ships ESM (`.js`) and type declarations (`.d.ts`) with no runtime dependencies, so it can be imported from Node.js, Bun, and browser bundlers such as Vite.
 
-## CLI
-
-```sh
-quad-qr [options] [--] DATA1 [DATA2] [DATA3] [DATA4]
-```
-
-```sh
-quad-qr https://claude.ai https://openai.com https://gemini.google.com https://x.com
-quad-qr --format svg https://claude.ai https://openai.com https://gemini.google.com https://x.com > quad.svg
-quad-qr --qr-version 9 https://x.com
-```
-
-Pass 1–4 contents; they are assigned cyclically, in reading order, to the covered corners `tl` (top-left), `tr` (top-right), `bl` (bottom-left), `br` (bottom-right):
-
-| contents | `tl` | `tr` | `bl` | `br` |
-|---|---|---|---|---|
-| `A` | A | A | A | A |
-| `A B` | A | B | A | B |
-| `A B C` | A | B | C | A |
-| `A B C D` | A | B | C | D |
-
-Options:
-
-- `--version`: show the quad-qr version
-- `--qr-version N`: fix the QR version (`5`–`9`); fails if the contents do not fit it instead of picking a larger one
-- `--format FORMAT`: one of `text` (default; Unicode half blocks for a light background), `svg` (8 px per module), `json` (`qrVersion`, `margin`, `mask`, `size`, `corners` with the content of each corner in `tl`, `tr`, `bl`, `br` order, and `matrix` as `0`/`1` rows last)
-- `--help`: show the usage
-
-By default the QR version (`5`–`9`) is chosen automatically: the smallest that keeps the full reader margin, so short contents get larger modules. Output goes to `stdout` with a 4-module padding around it; redirect it to save a file. QR version, margin, mask, and each corner's content (in `tl`, `tr`, `bl`, `br` order) go to `stderr`. Invalid arguments exit with status `2` and a message on `stderr`.
-
-## Library
+## Usage
 
 ```ts
 import { generate, toSvg, toText } from "@kawaz/quad-qr";
 
-const r = generate([
+const result = generate([
   "https://claude.ai",
   "https://openai.com",
   "https://gemini.google.com",
   "https://x.com",
 ]);
-if (!r.ok) throw new Error(r.error.message);
+if (!result.ok) throw new Error(result.error.message);
 
-const svg = toSvg(r.value.matrix);
-process.stdout.write(toText(r.value.corners.tr.covered));
+const svg = toSvg(result.value.matrix);
+process.stdout.write(toText(result.value.corners.tr.covered));
 ```
 
-- `generate(contents, { qrVersion? })`: takes 1–4 strings (assigned cyclically to `tl`, `tr`, `bl`, `br`) or an object `{ tl, tr, bl, br }` with one string per corner. `qrVersion` (an integer `5`–`9`) fixes the QR version; when omitted, the smallest QR version that keeps the full reader margin is picked. Returns `{ ok: true, value }`, or `{ ok: false, error }` with `error.kind` `too-long` when the contents do not fit (any QR version, or the fixed one) and a message saying what to do. A contents list that is not 1–4 long throws `TypeError` and a `qrVersion` out of range throws `RangeError` (caller bugs, like the renderers' options). The arguments are trusted to have the declared types; only these counts and ranges are checked at run time.
-- `value` has `qrVersion`, `margin`, `mask`, `corners[corner]` = `{ content, covered }`, and `matrix`, where `covered` is the matrix with that corner's finder painted white.
-- `toSvg(matrix, { scale?, padding? })` (default 8 px per module, padding of 4 modules) and `toText(matrix, { padding? })` (default 4): pure renderers. Options that are not integers in range (`scale` at least 1, `padding` at least 0) throw `RangeError`.
-- `CORNERS` (the corner names in assignment order, `["tl", "tr", "bl", "br"]`) and `SUPPORTED_QR_VERSIONS` (`[5, 6, 7, 8, 9]`).
+### API
 
-## How it is built
+- `generate(contents, options?)`: generates the QR code for short strings such as URLs (see [docs/DESIGN.md](docs/DESIGN.md) for capacity limits).
+  - `contents`: either 1–4 strings assigned cyclically in reading order to `tl` (top-left), `tr` (top-right), `bl` (bottom-left), and `br` (bottom-right) (`[A]` → `A, A, A, A`; `[A, B]` → `A, B, A, B`; `[A, B, C]` → `A, B, C, A`; `[A, B, C, D]` → `A, B, C, D`), or an object `{ tl, tr, bl, br }`.
+  - `options.qrVersion`: optional integer `5`–`9` that fixes the QR version (fails rather than growing if the contents do not fit). When omitted, picks the smallest QR version that keeps the target reader margin.
+  - Returns `{ ok: true, value }` or `{ ok: false, error }`.
+    - `value`: `{ qrVersion, margin, mask, corners, matrix }`, where `corners[corner]` is `{ content, covered }` (`covered` is `matrix` with that corner's 7×7 finder painted white) and `matrix` is `{ size, modules }`.
+    - `error`: `{ kind: "too-long", message }` when the contents do not fit.
+  - Throws `TypeError` when `contents` is an array whose length is not 1–4, and `RangeError` when `qrVersion` is not an integer in `5`–`9`.
+- `toSvg(matrix, options?)`: pure SVG renderer. Accepts `{ scale?, padding? }` where `scale` is pixels per module (integer `>= 1`, default `8`) and `padding` is the quiet zone in modules (integer `>= 0`, default `4`). Throws `RangeError` for invalid options.
+- `toText(matrix, options?)`: pure text renderer using Unicode half blocks for a light background. Accepts `{ padding? }` (integer `>= 0`, default `4`). Throws `RangeError` for invalid options.
+- `CORNERS`: `["tl", "tr", "bl", "br"]`, the corner names in assignment order.
+- `SUPPORTED_QR_VERSIONS`: `[5, 6, 7, 8, 9]`.
 
-Each corner hides a closed disc of diameter `1.3 × 7√2` (about 12.9 modules, 95 modules at every QR version) centred on its finder, and every codeword the disc touches is left to Reed-Solomon error correction. Contents are UTF-8 byte mode at EC level `L` with one mask shared by the four frames, and the generator aims to keep 3 free error-correction codewords per block. The reasons for these choices are in [docs/DESIGN.md](docs/DESIGN.md); the file layout is in [docs/STRUCTURE.md](docs/STRUCTURE.md).
+## CLI
+
+A `quad-qr` CLI is also included and can be run directly with `npx` or `bunx`:
+
+```sh
+npx @kawaz/quad-qr https://claude.ai https://openai.com https://gemini.google.com https://x.com
+quad-qr --format svg https://claude.ai https://openai.com https://gemini.google.com https://x.com > quad.svg
+```
+
+Run `quad-qr --help` for options and output formats (`text`, `svg`, `json`).
+
+## How it works
+
+Covering one of the four corners leaves three finder patterns visible, so a standard QR reader decodes the symbol in one of four 90° orientations depending on which corner is hidden. The generator encodes each corner's UTF-8 byte-mode payload at error-correction level `L` with a shared mask, leaves every codeword touched by the fingertip cover to Reed-Solomon error correction, and solves all four orientations simultaneously as a single GF(2) linear system.
+
+See [docs/DESIGN.md](docs/DESIGN.md) for the design rationale and capacity tables, and [docs/STRUCTURE.md](docs/STRUCTURE.md) for the repository layout.
 
 ## Development
 
-- `just test`: run the unit tests (`bun test`)
+- `just test`: run unit tests (`bun test`)
 - `just check`: type-check (`tsc`) and lint (`oxlint`)
-- `just build`: build `dist/` (ESM `.js` and `.d.ts`) for the npm package; `prepublishOnly` runs `just check`, `just test`, and `just build`
-- `bun src/cli/main.ts ARGS...`: run the CLI from the sources
-- `bun scripts/verify.ts [TEXT...]`: rasterize covered PNGs in a temporary directory (several fingertip colours, offsets of 0 and 1 module) and read them with `zxing-cpp`, `zbarimg`, and OpenCV (`scripts/read_opencv.py`, run with `uv`)
+- `just build`: build `dist/` (ESM `.js` and `.d.ts`) for npm publishing (`prepublishOnly` runs `just check`, `just test`, and `just build`)
+- `just pages`: build the demo page into `pages/dist/` (`bun pages/build.ts`)
+- `just example` (or `bun scripts/verify.ts [TEXT...]`): rasterize covered PNGs in a temporary directory and read them with `zxing-cpp`, `zbarimg`, and OpenCV (`scripts/read_opencv.py`, run with `uv`)
+- `bun src/cli/main.ts ARGS...`: run the CLI directly from source
 
 ## License
 
-MIT License, Yoshiaki Kawazu (@kawaz)
+[MIT License](./LICENSE) — Yoshiaki Kawazu (@kawaz)
