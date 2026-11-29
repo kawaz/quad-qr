@@ -62,19 +62,10 @@
     --rule-strong: #cfcbb9;
     --tint: rgb(17 18 20 / 0.07);
     --code-bg: #14161a;
-    /* Each corner has one hue in three strengths: for marks on the paper, for the cover disc, for text on the dark code blocks. */
-    --tl: #2563eb;
-    --tr: #0f9d7a;
-    --bl: #b89400;
-    --br: #7c4dcc;
-    --tl-disc: #cdd5e3;
-    --tr-disc: #cbdcd5;
-    --bl-disc: #e9e5b4;
-    --br-disc: #d9d2e6;
-    --tl-lit: #8fb0ff;
-    --tr-lit: #5fd6b3;
-    --bl-lit: #ecd35a;
-    --br-lit: #b69cf5;
+    /* One colour in three strengths for every corner: marks on the paper, the cover disc, text on the dark code blocks. */
+    --mark: #5b6370;
+    --mark-disc: #d9dbdf;
+    --mark-lit: #c3c9d2;
     --sans: "Archivo", "Hiragino Sans", "BIZ UDPGothic", "Yu Gothic UI", "Noto Sans JP", "Noto Sans CJK JP", Meiryo, system-ui, sans-serif;
     --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     --gutter: clamp(1.25rem, 4vw, 3rem);
@@ -151,10 +142,7 @@
       linear-gradient(var(--g-br), var(--g-br)) 100% 100% / 44% 44% no-repeat;
     print-color-adjust: exact;
   }
-  [data-corner="tl"] { --c: var(--tl); --disc: var(--tl-disc); }
-  [data-corner="tr"] { --c: var(--tr); --disc: var(--tr-disc); }
-  [data-corner="bl"] { --c: var(--bl); --disc: var(--bl-disc); }
-  [data-corner="br"] { --c: var(--br); --disc: var(--br-disc); }
+  [data-corner] { --c: var(--mark); --disc: var(--mark-disc); }
   [data-corner="tl"] .glyph { --g-tl: var(--c); }
   [data-corner="tr"] .glyph { --g-tr: var(--c); }
   [data-corner="bl"] .glyph { --g-bl: var(--c); }
@@ -243,10 +231,7 @@
   .code .pill[data-state="done"] .idle, .code .pill[data-state="failed"] .idle { display: none; }
   .code .pill[data-state="done"] .done, .code .pill[data-state="failed"] .failed { display: inline; }
   .tok-dim { color: #a3a8b0; }
-  .tok-tl { color: var(--tl-lit); }
-  .tok-tr { color: var(--tr-lit); }
-  .tok-bl { color: var(--bl-lit); }
-  .tok-br { color: var(--br-lit); }
+  .tok-tl, .tok-tr, .tok-bl, .tok-br { color: var(--mark-lit); }
 
   /* ---------- the rig: four contents around the symbol ---------- */
   .rig { container-type: inline-size; width: 100%; max-width: min(100%, 37rem, 100svh - 16.5rem); min-width: min(100%, 20rem); margin-inline: auto; }
