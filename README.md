@@ -11,7 +11,7 @@ Demo: https://kawaz.github.io/quad-qr/
 ## CLI
 
 ```sh
-npx @kawaz/quad-qr https://claude.ai https://openai.com https://gemini.google.com https://x.com
+npx @kawaz/quad-qr https://x.com https://claude.ai https://openai.com https://gemini.google.com
 ```
 
 The QR code is printed right in the terminal. Pass the data read when the top-left, top-right, bottom-left, and bottom-right corner is covered, in that order. See `--help` for SVG or JSON output and the other options.
@@ -26,10 +26,10 @@ npm install @kawaz/quad-qr
 import { generate, toSvg } from "@kawaz/quad-qr";
 
 const r = generate([
+  "https://x.com",
   "https://claude.ai",
   "https://openai.com",
   "https://gemini.google.com",
-  "https://x.com",
 ]);
 if (!r.ok) throw new Error(r.error.message); // the data is too long to fit
 

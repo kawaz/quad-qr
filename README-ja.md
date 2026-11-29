@@ -11,7 +11,7 @@
 ## CLI
 
 ```sh
-npx @kawaz/quad-qr https://claude.ai https://openai.com https://gemini.google.com https://x.com
+npx @kawaz/quad-qr https://x.com https://claude.ai https://openai.com https://gemini.google.com
 ```
 
 端末に QR コードがそのまま表示されます。左上・右上・左下・右下を隠した時に読めるデータを、この順に渡します。SVG や JSON での出力、その他のオプションは `--help` を見てください。
@@ -26,10 +26,10 @@ npm install @kawaz/quad-qr
 import { generate, toSvg } from "@kawaz/quad-qr";
 
 const r = generate([
+  "https://x.com",
   "https://claude.ai",
   "https://openai.com",
   "https://gemini.google.com",
-  "https://x.com",
 ]);
 if (!r.ok) throw new Error(r.error.message); // データが長すぎて入らない時
 
