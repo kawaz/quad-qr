@@ -63,9 +63,9 @@
     --tint: rgb(17 18 20 / 0.07);
     --code-bg: #14161a;
     /* One colour in three strengths for every corner: marks on the paper, the cover disc, text on the dark code blocks. */
-    --mark: #5b6370;
-    --mark-disc: #d9dbdf;
-    --mark-lit: #c3c9d2;
+    --mark: #2563eb;
+    --mark-disc: #cdd5e3;
+    --mark-lit: #8fb0ff;
     --sans: "Archivo", "Hiragino Sans", "BIZ UDPGothic", "Yu Gothic UI", "Noto Sans JP", "Noto Sans CJK JP", Meiryo, system-ui, sans-serif;
     --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     --gutter: clamp(1.25rem, 4vw, 3rem);
@@ -198,22 +198,18 @@
     tab-size: 2;
   }
   .code.has-copy pre { padding-right: 5.75rem; }
-  /* What the CLI prints: toText() draws dark half blocks for a light background, so the terminal output sits on white.
-     The webfont has no block glyphs; one system monospace font keeps spaces and blocks the same width, and line-height 1 closes the gaps between rows. */
+  /*
+   * Design rationale: the CLI's text output is shown by drawing its characters (one module wide, two modules tall each)
+   * as blocks, not by setting it in a font. Block glyphs differ in width and height from font to font, so text in a
+   * <pre> came out as a rectangle with gaps between rows; drawing the same characters keeps every module square.
+   */
   .term-out {
-    overflow-x: auto;
-    width: fit-content;
-    max-width: 100%;
+    width: min(100%, 17rem);
     padding: 0.75rem;
     background: var(--surface);
-    color: var(--ink);
     box-shadow: 0 0 0 1px var(--rule-strong);
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-stretch: normal;
-    font-size: 0.5rem;
-    line-height: 1;
-    letter-spacing: 0;
   }
+  .term-out svg { display: block; width: 100%; height: auto; }
   .code .pill {
     position: absolute;
     top: 0.7rem;
@@ -602,7 +598,7 @@
         </div>
         <p lang="en">It prints the code in the terminal:</p>
         <p lang="ja">端末にそのまま QR コードを描きます。</p>
-        <pre class="term-out" id="cli-output" role="img" data-label-en="The QR code printed by the command" data-label-ja="コマンドが端末に描く QR コード"></pre>
+        <div class="term-out" id="cli-output" role="img" data-label-en="The QR code printed by the command" data-label-ja="コマンドが端末に描く QR コード"></div>
       </div>
 
       <div>
@@ -889,6 +885,22 @@
     return el;
   }
 
+  /** Draws text made of the half blocks toText() uses: each character is one module wide and two modules tall. */
+  function textBlocksSvg(text) {
+    const lines = text.replace(/\n$/, "").split("\n");
+    const width = Math.max(...lines.map((line) => line.length));
+    let d = "";
+    lines.forEach((line, row) => {
+      [...line].forEach((ch, x) => {
+        const y = row * 2;
+        if (ch === "\u2588") d += `M${x} ${y}h1v2h-1z`;
+        else if (ch === "\u2580") d += `M${x} ${y}h1v1h-1z`;
+        else if (ch === "\u2584") d += `M${x} ${y + 1}h1v1h-1z`;
+      });
+    });
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${lines.length * 2}" shape-rendering="crispEdges"><path d="${d}" fill="#111214"/></svg>`;
+  }
+
   function drawExamples() {
     const byCorner = contents();
     const args = cliArguments(byCorner);
@@ -900,7 +912,7 @@
       words.length === 1 ? `${command} ${words[0]}` : `${command} \\\n${words.map((word) => `  ${word}`).join(" \\\n")}`;
     const output = $("#cli-output");
     output.hidden = state.symbol === null;
-    if (state.symbol !== null) output.textContent = toText(state.symbol.matrix).replace(/\n$/, "");
+    if (state.symbol !== null) output.innerHTML = textBlocksSvg(toText(state.symbol.matrix));
 
     const lines = [
       'import { generate, toSvg } from "@kawaz/quad-qr";\n\n',
