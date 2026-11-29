@@ -13,12 +13,12 @@ const QR_VERSION_MESSAGE = `--qr-version must be an integer ${MIN_QR_VERSION}-${
 
 const HELP = `quad-qr - QR code with finders in all four corners; covering one corner with a finger reads a different content
 
-Usage: quad-qr [--version] [--qr-version N] [--format ${FORMATS.join("|")}] [--help] [--] TEXT...
+Usage: quad-qr [options] [--] DATA1 [DATA2] [DATA3] [DATA4]
 
 Arguments:
-  TEXT...           1-4 contents assigned cyclically to the covered corners ${CORNERS.join(", ")}
+  DATA1..DATA4      1-4 contents assigned cyclically to the covered corners ${CORNERS.join(", ")}
                     (top-left, top-right, bottom-left, bottom-right; 1 -> 1111, 2 -> 1212, 3 -> 1231, 4 -> 1234).
-                    Use -- before text starting with --.
+                    Use -- before data starting with --.
 
 Options:
   --version         show the quad-qr version

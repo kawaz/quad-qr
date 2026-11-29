@@ -17,7 +17,7 @@ npm install @kawaz/quad-qr
 ## CLI
 
 ```sh
-quad-qr [--version] [--qr-version N] [--format text|svg|json] [--help] [--] TEXT...
+quad-qr [options] [--] DATA1 [DATA2] [DATA3] [DATA4]
 ```
 
 ```sh

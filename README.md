@@ -17,7 +17,7 @@ The package ships ESM (`.js`) with type declarations (`.d.ts`), so it can be imp
 ## CLI
 
 ```sh
-quad-qr [--version] [--qr-version N] [--format text|svg|json] [--help] [--] TEXT...
+quad-qr [options] [--] DATA1 [DATA2] [DATA3] [DATA4]
 ```
 
 ```sh

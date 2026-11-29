@@ -107,7 +107,7 @@ describe("CLI", () => {
   test("--help lists exactly the options the parser accepts", async () => {
     const r = await run("--help");
     expect(r.code).toBe(0);
-    expect(r.text).toContain("Usage: quad-qr [--version] [--qr-version N] [--format text|svg|json] [--help] [--] TEXT...");
+    expect(r.text).toContain("Usage: quad-qr [options] [--] DATA1 [DATA2] [DATA3] [DATA4]");
     expect(r.text).toContain("one of text, svg, json");
     const listed = [...r.text.matchAll(/^ {2}--([a-z-]+)/gm)].map((m) => m[1]);
     expect(listed).toEqual(["version", "qr-version", "format", "help"]);
