@@ -159,7 +159,6 @@
   [data-corner="tr"] .glyph { --g-tr: var(--c); }
   [data-corner="bl"] .glyph { --g-bl: var(--c); }
   [data-corner="br"] .glyph { --g-br: var(--c); }
-  .pill[aria-pressed="true"] .glyph { --off: #6b7078; }
 
   /* ---------- header ---------- */
   .top {
@@ -263,9 +262,6 @@
   .slot[data-corner="tr"] { grid-area: tr; padding-inline-start: 0.25rem; }
   .slot[data-corner="bl"] { grid-area: bl; padding-inline-end: 0.25rem; }
   .slot[data-corner="br"] { grid-area: br; padding-inline-start: 0.25rem; }
-  .slot-head { display: flex; }
-  .slot[data-corner$="r"] .slot-head { justify-content: flex-end; }
-  .slot .pill { min-height: 2rem; }
   .slot input {
     width: 100%;
     min-width: 0;
@@ -290,8 +286,6 @@
     }
   }
   .slot.is-covered input { background: color-mix(in srgb, var(--c) 12%, var(--surface)); box-shadow: inset 0 0 0 1px var(--rule-strong), inset 0 -5px 0 var(--c); }
-  /* Below the symbol the label sits under its input, so both rows of labels hug their corners. */
-  .slot[data-corner^="b"] .slot-head { order: 2; }
 
   /* The white square is the symbol's quiet zone: toSvg() draws it 4 modules wide, and the cover disc stays inside it. */
   .stage { grid-area: stage; position: relative; aspect-ratio: 1; margin-block: 0.75rem; background: var(--surface); box-shadow: 0 0 0 1px var(--rule-strong); }
@@ -302,16 +296,11 @@
     aspect-ratio: 1;
     border-radius: 50%;
     translate: -50% -50%;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
   }
   .finder[data-corner="tl"] { left: calc(7.5 / var(--n) * 100%); top: calc(7.5 / var(--n) * 100%); }
   .finder[data-corner="tr"] { left: calc(100% - 7.5 / var(--n) * 100%); top: calc(7.5 / var(--n) * 100%); }
   .finder[data-corner="bl"] { left: calc(7.5 / var(--n) * 100%); top: calc(100% - 7.5 / var(--n) * 100%); }
   .finder[data-corner="br"] { left: calc(100% - 7.5 / var(--n) * 100%); top: calc(100% - 7.5 / var(--n) * 100%); }
-  @media (hover: hover) {
-    .finder:hover { box-shadow: inset 0 0 0 3px var(--c); }
-  }
   /*
    * Design rationale: the cover disc is a light tint, not the corner's full-strength colour. Readers threshold the
    * image, and a mid-dark disc lands near the threshold: zbar failed on the saturated green and orange in every
@@ -353,7 +342,6 @@
     .rig-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "tl" "tr" "bl" "br" "meta"; row-gap: 0.85rem; }
     .rig-grid .stage { margin-block: 0 0.15rem; }
     .rig-grid .slot { padding-inline: 0; }
-    .rig-grid .slot .slot-head { justify-content: flex-start; order: 0; }
   }
 
   /* ---------- sections ---------- */
@@ -488,8 +476,8 @@
       </h1>
       <p class="lede" lang="en">quad-qr generates QR codes with a finder pattern in all four corners. Cover one corner with a fingertip, and a phone camera reads the content assigned to that corner.</p>
       <p class="lede" lang="ja">quad-qr は、4 隅すべてに位置検出パターン (finder) を置いた QR コードを作ります。隅を 1 つ指先で隠すと、スマホのカメラはその隅に割り当てた内容を読みます。</p>
-      <p class="try" lang="en">Try it on this one: point a phone camera at the code and put a fingertip on a corner. To cover a corner on screen instead, press it. The four contents are yours to edit.</p>
-      <p class="try" lang="ja">この QR コードで試せます。スマホのカメラを向けて、隅を 1 つ指先で隠してください。画面の上で隠すには、隅を押します。4 つの内容は書き換えられます。</p>
+      <p class="try" lang="en">Try it on this one: point a phone camera at the code and put a fingertip on a corner. On screen, the corners take turns being covered, and editing a content covers its corner. The four contents are yours to edit.</p>
+      <p class="try" lang="ja">この QR コードで試せます。スマホのカメラを向けて、隅を 1 つ指先で隠してください。画面の上では隠す隅が順に切り替わり、内容を書き換えている間はその隅を隠します。4 つの内容は書き換えられます。</p>
       <div class="install code has-copy">
         <pre id="install-code">npm install @kawaz/quad-qr</pre>
         <button class="pill" type="button" data-copy="install-code">
@@ -503,26 +491,20 @@
     <div class="rig">
       <div class="rig-grid" id="rig">
         <div class="slot" data-corner="tl">
-          <div class="slot-head">
-            <button class="pill" type="button" data-cover="tl" aria-pressed="false"><span class="glyph" aria-hidden="true"></span><span lang="en">Cover top-left</span><span lang="ja">左上を隠す</span></button>
-          </div>
           <input type="text" data-content="tl" value="https://claude.ai" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
             data-label-en="Content read when top-left is covered" data-label-ja="左上を隠したときに読める内容">
         </div>
         <div class="slot" data-corner="tr">
-          <div class="slot-head">
-            <button class="pill" type="button" data-cover="tr" aria-pressed="false"><span class="glyph" aria-hidden="true"></span><span lang="en">Cover top-right</span><span lang="ja">右上を隠す</span></button>
-          </div>
           <input type="text" data-content="tr" value="https://openai.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
             data-label-en="Content read when top-right is covered" data-label-ja="右上を隠したときに読める内容">
         </div>
 
         <div class="stage" id="stage">
           <div id="symbol"></div>
-          <div class="finder" data-corner="tl" data-cover="tl"></div>
-          <div class="finder" data-corner="tr" data-cover="tr"></div>
-          <div class="finder" data-corner="bl" data-cover="bl"></div>
-          <div class="finder" data-corner="br" data-cover="br"></div>
+          <div class="finder" data-corner="tl"></div>
+          <div class="finder" data-corner="tr"></div>
+          <div class="finder" data-corner="bl"></div>
+          <div class="finder" data-corner="br"></div>
           <div class="stage-message" id="too-long" hidden>
             <p class="stage-title"><span lang="en">Too long to fit</span><span lang="ja">長すぎて入りません</span></p>
             <p lang="en">Shorten the contents. Four contents of the same length fit up to about 37 bytes each; a longer one needs the others to be shorter.</p>
@@ -539,16 +521,10 @@
         </div>
 
         <div class="slot" data-corner="bl">
-          <div class="slot-head">
-            <button class="pill" type="button" data-cover="bl" aria-pressed="false"><span class="glyph" aria-hidden="true"></span><span lang="en">Cover bottom-left</span><span lang="ja">左下を隠す</span></button>
-          </div>
           <input type="text" data-content="bl" value="https://gemini.google.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
             data-label-en="Content read when bottom-left is covered" data-label-ja="左下を隠したときに読める内容">
         </div>
         <div class="slot" data-corner="br">
-          <div class="slot-head">
-            <button class="pill" type="button" data-cover="br" aria-pressed="false"><span class="glyph" aria-hidden="true"></span><span lang="en">Cover bottom-right</span><span lang="ja">右下を隠す</span></button>
-          </div>
           <input type="text" data-content="br" value="https://x.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
             data-label-en="Content read when bottom-right is covered" data-label-ja="右下を隠したときに読める内容">
         </div>
@@ -776,14 +752,10 @@
   };
   const LIVE = {
     en: {
-      covered: (corner, content) => `${corner} covered. The camera reads: ${content}`,
-      uncovered: () => "No corner covered.",
       tooLong: () => "The contents are too long to fit. Shorten them.",
       fits: () => "The contents fit again.",
     },
     ja: {
-      covered: (corner, content) => `${corner}を隠しています。カメラが読む内容: ${content}`,
-      uncovered: () => "どの隅も隠していません。",
       tooLong: () => "内容が長すぎて入りません。短くしてください。",
       fits: () => "内容が入る長さになりました。",
     },
@@ -839,7 +811,7 @@
   function regenerate() {
     const result = generate(contents());
     state.symbol = result.ok ? result.value : null;
-    if (!result.ok) state.covered = null;
+    state.covered = result.ok ? (focused ?? autoCover()) : null;
     if (state.tooLong === result.ok) $("#live").textContent = result.ok ? LIVE[lang()].fits() : LIVE[lang()].tooLong();
     state.tooLong = !result.ok;
     draw();
@@ -897,16 +869,6 @@
       el.classList.toggle("is-covered", el.dataset.corner === state.covered);
     }
     for (const slot of $$(".slot")) slot.classList.toggle("is-covered", slot.dataset.corner === state.covered);
-    for (const button of $$("button[data-cover]")) {
-      button.setAttribute("aria-pressed", String(button.dataset.cover === state.covered));
-      button.disabled = state.symbol === null;
-    }
-  }
-
-  function announce() {
-    const l = lang();
-    $("#live").textContent =
-      state.covered === null ? LIVE[l].uncovered() : LIVE[l].covered(CORNER_NAMES[l][state.covered], inputs[state.covered].value);
   }
 
   // The four figures of "Why one pattern reads four ways": the symbol with each corner covered in turn, as it sits on the page.
@@ -974,15 +936,44 @@
   }
 
   // ---------- events ----------
-  for (const el of $$("[data-cover]")) {
-    el.addEventListener("click", () => {
-      if (state.symbol === null) return;
-      state.covered = state.covered === el.dataset.cover ? null : el.dataset.cover;
-      drawCover();
-      announce();
+  // The cover follows the focused input; with no input focused, it moves around the corners clockwise on its own.
+  // With reduced motion, nothing moves on its own and only the focused input's corner is covered.
+  const CYCLE = ["tl", "tr", "br", "bl"];
+  const CYCLE_MS = 2500;
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  let focused = null;
+  let step = 0;
+
+  function setCover(corner) {
+    const next = state.symbol === null ? null : corner;
+    if (next === state.covered) return;
+    state.covered = next;
+    drawCover();
+  }
+
+  function autoCover() {
+    return reducedMotion.matches ? null : CYCLE[step % CYCLE.length];
+  }
+
+  setInterval(() => {
+    if (focused !== null || document.hidden || reducedMotion.matches) return;
+    step++;
+    setCover(autoCover());
+  }, CYCLE_MS);
+  reducedMotion.addEventListener("change", () => setCover(focused ?? autoCover()));
+
+  for (const corner of CORNERS) {
+    inputs[corner].addEventListener("input", regenerate);
+    inputs[corner].addEventListener("focus", () => {
+      focused = corner;
+      setCover(corner);
+    });
+    inputs[corner].addEventListener("blur", () => {
+      focused = null;
+      step = CYCLE.indexOf(corner);
+      setCover(autoCover());
     });
   }
-  for (const corner of CORNERS) inputs[corner].addEventListener("input", regenerate);
 
   $("#save-svg").addEventListener("click", () => {
     if (state.symbol === null) return;
