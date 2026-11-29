@@ -6,6 +6,8 @@ A generator for QR codes with finder patterns at all four corners. Covering one 
 
 Built for short everyday strings such as `https://claude.ai`, `https://openai.com`, `https://gemini.google.com`, and `https://x.com` (normal case, with scheme). Pure TypeScript with no runtime dependency.
 
+Demo page: https://kawaz.github.io/quad-qr/
+
 ## Install
 
 ```sh

@@ -6,6 +6,8 @@
 
 `https://claude.ai` / `https://openai.com` / `https://gemini.google.com` / `https://x.com` のような短い文字列 (スキーム付き、通常の大文字小文字) を想定している。TypeScript だけで書かれ、実行時の依存は無い。
 
+デモページ: https://kawaz.github.io/quad-qr/
+
 ## インストール
 
 ```sh
