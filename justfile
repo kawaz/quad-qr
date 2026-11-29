@@ -20,12 +20,16 @@ test:
 # type check and lint
 check:
     bunx tsc -p .
-    bunx oxlint src tests scripts
+    bunx oxlint src tests scripts pages
 
 # build the npm package contents into dist/ (ESM .js and .d.ts)
 build:
     rm -rf dist
     bunx tsc -p tsconfig.build.json
+
+# build the demo page into pages/dist (the library is bundled from src/)
+pages:
+    bun pages/build.ts
 
 # generate the four-site example and read it with every reader under a painted fingertip
 example:

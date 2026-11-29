@@ -1,0 +1,1016 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quad-qr: one QR code, four contents</title>
+<meta name="description" content="A generator for QR codes with finder patterns at all four corners. Cover one corner with a fingertip and a phone camera reads a different content.">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f6f5f0">
+<link rel="canonical" href="https://kawaz.github.io/quad-qr/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="quad-qr: one QR code, four contents">
+<meta property="og:description" content="QR codes with finder patterns at all four corners. Cover one corner with a fingertip and a phone camera reads a different content.">
+<meta property="og:url" content="https://kawaz.github.io/quad-qr/">
+<meta property="og:image" content="https://kawaz.github.io/quad-qr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23fff'/%3E%3Cpath fill='none' stroke='%23000' stroke-width='1.5' d='M1.75 1.75h4v4h-4zM10.25 1.75h4v4h-4zM1.75 10.25h4v4h-4z'/%3E%3Ccircle cx='12.25' cy='12.25' r='3.25' fill='%23e85d2a'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/Archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/MartianMono.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Pick the language before first paint: ?lang=ja|en wins, then the browser's language.
+  (() => {
+    const asked = new URLSearchParams(location.search).get("lang");
+    const lang = asked === "ja" || asked === "en" ? asked : navigator.language.startsWith("ja") ? "ja" : "en";
+    document.documentElement.lang = lang;
+  })();
+</script>
+<style>
+  /* Archivo and Martian Mono are served from ./fonts under the SIL Open Font License 1.1 (see fonts/OFL-*.txt). */
+  @font-face {
+    font-family: "Archivo";
+    src: url("fonts/Archivo.woff2") format("woff2");
+    font-weight: 100 900;
+    font-stretch: 62% 125%;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Martian Mono";
+    src: url("fonts/MartianMono.woff2") format("woff2");
+    font-weight: 100 800;
+    font-stretch: 75% 112.5%;
+    font-display: swap;
+  }
+
+  /*
+   * Design rationale: the page is light only, with no dark scheme. A QR code needs dark modules on a light ground,
+   * so the page is warm off-white paper and everything that is read or typed sits on a white surface; the white
+   * square under the symbol is its quiet zone.
+   *
+   * Two rules shape everything else. What a machine reads is square (modules, code, the contents you type);
+   * what a finger touches is round (buttons, the cover disc). Saturated colour belongs to the four corners only.
+   */
+  :root {
+    --paper: #f6f5f0;
+    --band: #efede6;
+    --surface: #fff;
+    --ink: #111214;
+    --graphite: #4b4f58;
+    --rule: #e3e0d6;
+    --rule-strong: #cfcbb9;
+    --tint: rgb(17 18 20 / 0.07);
+    --code-bg: #14161a;
+    /* Each corner has one hue in three strengths: for marks on the paper, for the cover disc, for text on the dark code blocks. */
+    --tl: #2563eb;
+    --tr: #0f9d7a;
+    --bl: #d97706;
+    --br: #e85d2a;
+    --tl-disc: #5b8def;
+    --tr-disc: #34c39f;
+    --bl-disc: #f3b230;
+    --br-disc: #f59a72;
+    --tl-lit: #8fb0ff;
+    --tr-lit: #5fd6b3;
+    --bl-lit: #f5b94a;
+    --br-lit: #ff9a70;
+    --sans: "Archivo", "Hiragino Sans", "BIZ UDPGothic", "Yu Gothic UI", "Noto Sans JP", "Noto Sans CJK JP", Meiryo, system-ui, sans-serif;
+    --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --gutter: clamp(1.25rem, 4vw, 3rem);
+    --section-pad: clamp(3.5rem, 7vw, 6rem);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; color-scheme: light; }
+  body {
+    margin: 0;
+    /* A faint dot grid on the paper; the bands and the white surfaces cover it. */
+    background: var(--paper) radial-gradient(rgb(17 18 20 / 0.07) 1px, transparent 1px) 0 0 / 20px 20px;
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 1.0625rem;
+    line-height: 1.6;
+    font-synthesis: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  html[lang="ja"] body { line-height: 1.85; }
+
+  /* Both languages live in the markup; the one that is not selected is removed from layout and from the a11y tree. */
+  html[lang="en"] [lang="ja"]:not([data-always]), html[lang="ja"] [lang="en"]:not([data-always]) { display: none; }
+
+  h1, h2, h3, p, figure, ul, ol, dl, dd, pre { margin: 0; }
+  ul, ol { padding: 0; list-style: none; }
+  a { color: inherit; text-decoration-thickness: 1.5px; text-underline-offset: 0.2em; }
+  a:hover { text-decoration-thickness: 3px; }
+  code, pre, kbd { font-family: var(--mono); font-stretch: 87.5%; }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .wrap { max-width: 78rem; margin-inline: auto; padding-inline: var(--gutter); }
+
+  /* ---------- round things: what a finger touches ---------- */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5em;
+    min-height: 2.25rem;
+    padding: 0.25rem 0.95rem;
+    border: 1.5px solid var(--ink);
+    border-radius: 99rem;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .pill:hover { background: var(--band); }
+  .pill[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+  .pill:disabled { border-color: var(--rule-strong); color: var(--graphite); cursor: not-allowed; background: transparent; }
+
+  /* The corner glyph: a 2x2 grid whose coloured cell tells which corner, without relying on colour alone. */
+  .glyph {
+    --off: var(--rule-strong);
+    --g-tl: var(--off);
+    --g-tr: var(--off);
+    --g-bl: var(--off);
+    --g-br: var(--off);
+    flex: none;
+    display: inline-block;
+    width: 0.95rem;
+    height: 0.95rem;
+    vertical-align: -0.12em;
+    background:
+      linear-gradient(var(--g-tl), var(--g-tl)) 0 0 / 44% 44% no-repeat,
+      linear-gradient(var(--g-tr), var(--g-tr)) 100% 0 / 44% 44% no-repeat,
+      linear-gradient(var(--g-bl), var(--g-bl)) 0 100% / 44% 44% no-repeat,
+      linear-gradient(var(--g-br), var(--g-br)) 100% 100% / 44% 44% no-repeat;
+    print-color-adjust: exact;
+  }
+  [data-corner="tl"] { --c: var(--tl); --disc: var(--tl-disc); }
+  [data-corner="tr"] { --c: var(--tr); --disc: var(--tr-disc); }
+  [data-corner="bl"] { --c: var(--bl); --disc: var(--bl-disc); }
+  [data-corner="br"] { --c: var(--br); --disc: var(--br-disc); }
+  [data-corner="tl"] .glyph { --g-tl: var(--c); }
+  [data-corner="tr"] .glyph { --g-tr: var(--c); }
+  [data-corner="bl"] .glyph { --g-bl: var(--c); }
+  [data-corner="br"] .glyph { --g-br: var(--c); }
+  .pill[aria-pressed="true"] .glyph { --off: #6b7078; }
+
+  /* ---------- header ---------- */
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    padding-block: 1.1rem;
+  }
+  .brand { white-space: nowrap; font-weight: 800; font-stretch: 125%; font-size: 1.15rem; letter-spacing: -0.01em; }
+  .top-links { display: flex; align-items: center; gap: clamp(0.9rem, 2.5vw, 1.6rem); font-size: 0.95rem; font-weight: 600; }
+  .lang-switch { display: flex; gap: 0.3rem; }
+  .lang-switch .pill { min-height: 2rem; padding-inline: 0.75rem; font-size: 0.8125rem; }
+
+  /* ---------- hero ---------- */
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    column-gap: clamp(2rem, 4vw, 4rem);
+    align-items: center;
+    padding-block: clamp(0.5rem, 2vw, 1.25rem) var(--section-pad);
+  }
+  h1 {
+    font-weight: 800;
+    font-stretch: 125%;
+    font-size: clamp(2.1rem, 1rem + 3vw, 3.5rem);
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+  .line { display: inline-block; }
+  html[lang="ja"] h1 { font-size: clamp(2rem, 1rem + 2.9vw, 3.2rem); line-height: 1.22; letter-spacing: -0.01em; font-feature-settings: "palt"; word-break: auto-phrase; }
+  .lede { margin-top: 1.5rem; max-width: 34em; font-size: 1.1875rem; line-height: 1.5; }
+  html[lang="ja"] .lede { font-size: 1.0625rem; line-height: 1.85; }
+  .try { margin-top: 1rem; max-width: 34em; color: var(--graphite); }
+  .install { margin-top: 2.25rem; max-width: 30rem; }
+
+  /* ---------- square things: what a machine reads ---------- */
+  .code {
+    position: relative;
+    background: var(--code-bg);
+    color: var(--surface);
+  }
+  .code pre {
+    overflow-x: auto;
+    padding: 1.15rem 1.25rem;
+    font-size: 0.8125rem;
+    line-height: 1.75;
+    tab-size: 2;
+  }
+  .code.has-copy pre { padding-right: 5.75rem; }
+  .code .pill {
+    position: absolute;
+    top: 0.7rem;
+    right: 0.7rem;
+    min-height: 1.9rem;
+    padding-inline: 0.8rem;
+    border-color: var(--surface);
+    background: var(--code-bg);
+    color: var(--surface);
+    font-size: 0.78rem;
+  }
+  .code .pill:hover { background: var(--surface); color: var(--ink); }
+  .code .pill:focus-visible { outline-color: var(--surface); }
+  .code .pill .done, .code .pill .failed { display: none; }
+  .code .pill[data-state="done"] .idle, .code .pill[data-state="failed"] .idle { display: none; }
+  .code .pill[data-state="done"] .done, .code .pill[data-state="failed"] .failed { display: inline; }
+  .tok-dim { color: #a3a8b0; }
+  .tok-tl { color: var(--tl-lit); }
+  .tok-tr { color: var(--tr-lit); }
+  .tok-bl { color: var(--bl-lit); }
+  .tok-br { color: var(--br-lit); }
+
+  /* ---------- the rig: four contents around the symbol ---------- */
+  .rig { container-type: inline-size; width: 100%; max-width: min(100%, 37rem, 100svh - 16.5rem); min-width: min(100%, 20rem); margin-inline: auto; }
+  .rig-grid {
+    /* --n is the side of the rendered symbol in modules, 4 modules of padding included; set from the script. */
+    --n: 61;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "tl tr" "stage stage" "bl br" "meta meta";
+  }
+  .slot { display: grid; gap: 0.4rem; align-content: start; }
+  .slot[data-corner="tl"] { grid-area: tl; padding-inline-end: 0.25rem; }
+  .slot[data-corner="tr"] { grid-area: tr; padding-inline-start: 0.25rem; }
+  .slot[data-corner="bl"] { grid-area: bl; padding-inline-end: 0.25rem; }
+  .slot[data-corner="br"] { grid-area: br; padding-inline-start: 0.25rem; }
+  .slot-head { display: flex; }
+  .slot[data-corner$="r"] .slot-head { justify-content: flex-end; }
+  .slot .pill { min-height: 2rem; }
+  .slot input {
+    width: 100%;
+    min-width: 0;
+    padding: 0.55rem 0.5rem;
+    border: 0;
+    border-radius: 0;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--rule-strong), inset 0 -2px 0 var(--ink);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-stretch: 75%;
+    font-size: 1rem;
+    letter-spacing: -0.015em;
+    line-height: 1.3;
+  }
+  .slot input:focus-visible { outline-offset: 0; }
+  /* 16px keeps iOS from zooming into a focused input; with a mouse the smaller size lets a 25-character URL show whole. */
+  @media (hover: hover) and (pointer: fine) {
+    .slot input { font-size: 0.9375rem; }
+    @container (min-width: 27.01rem) and (max-width: 29rem) {
+      .slot input { font-size: 0.875rem; }
+    }
+  }
+  .slot.is-covered input { background: color-mix(in srgb, var(--c) 12%, var(--surface)); box-shadow: inset 0 0 0 1px var(--rule-strong), inset 0 -5px 0 var(--c); }
+  /* Below the symbol the label sits under its input, so both rows of labels hug their corners. */
+  .slot[data-corner^="b"] .slot-head { order: 2; }
+
+  /* The white square is the symbol's quiet zone: toSvg() draws it 4 modules wide, and the cover disc stays inside it. */
+  .stage { grid-area: stage; position: relative; aspect-ratio: 1; margin-block: 0.75rem; background: var(--surface); box-shadow: 0 0 0 1px var(--rule-strong); }
+  .stage svg { display: block; width: 100%; height: 100%; }
+  .finder {
+    position: absolute;
+    width: calc(12.869 / var(--n) * 100%);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    translate: -50% -50%;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .finder[data-corner="tl"] { left: calc(7.5 / var(--n) * 100%); top: calc(7.5 / var(--n) * 100%); }
+  .finder[data-corner="tr"] { left: calc(100% - 7.5 / var(--n) * 100%); top: calc(7.5 / var(--n) * 100%); }
+  .finder[data-corner="bl"] { left: calc(7.5 / var(--n) * 100%); top: calc(100% - 7.5 / var(--n) * 100%); }
+  .finder[data-corner="br"] { left: calc(100% - 7.5 / var(--n) * 100%); top: calc(100% - 7.5 / var(--n) * 100%); }
+  @media (hover: hover) {
+    .finder:hover { box-shadow: inset 0 0 0 3px var(--c); }
+  }
+  /*
+   * Design rationale: the cover disc is a light tint, not the corner's full-strength colour. Readers threshold the
+   * image, and a mid-dark disc lands near the threshold: zbar failed on the saturated green and orange in every
+   * corner, while light discs read in all four corners with zxing-cpp, zbar, and both OpenCV detectors.
+   */
+  .finder.is-covered { background: var(--disc); box-shadow: none; animation: land 140ms ease-out; }
+  @keyframes land { from { scale: 0.55; opacity: 0; } }
+
+  .stage-message {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    align-content: center;
+    gap: 0.9rem;
+    padding: clamp(1.25rem, 9cqw, 3.5rem);
+  }
+  .stage-message[hidden] { display: none; }
+  .stage-message p { font-size: 0.95rem; line-height: 1.5; }
+  .stage-message .stage-title { font-size: 1.3rem; font-weight: 800; font-stretch: 112%; line-height: 1.2; letter-spacing: -0.01em; }
+  .byte-list { display: grid; gap: 0.3rem; font-size: 0.9rem; }
+  .byte-list li { display: flex; align-items: center; gap: 0.55rem; }
+  .byte-list b { font-weight: 600; min-width: 6.5em; }
+  .byte-list span.n { font-family: var(--mono); font-stretch: 87.5%; font-size: 0.85em; }
+
+  .meta {
+    grid-area: meta;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem 1rem;
+    margin-top: 0.75rem;
+    font-size: 0.875rem;
+    color: var(--graphite);
+  }
+  .meta output { font-variant-numeric: tabular-nums; }
+
+  @container (max-width: 27rem) {
+    .rig-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "tl" "tr" "bl" "br" "meta"; row-gap: 0.85rem; }
+    .rig-grid .stage { margin-block: 0 0.15rem; }
+    .rig-grid .slot { padding-inline: 0; }
+    .rig-grid .slot .slot-head { justify-content: flex-start; order: 0; }
+  }
+
+  /* ---------- sections ---------- */
+  .section { padding-block: var(--section-pad); }
+  .band { background: var(--band); border-block: 1px solid var(--rule); }
+  h2.title {
+    font-weight: 800;
+    font-stretch: 125%;
+    font-size: clamp(1.7rem, 1.1rem + 1.9vw, 2.6rem);
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    max-width: 22em;
+    text-wrap: balance;
+  }
+  html[lang="ja"] h2.title { font-size: clamp(1.55rem, 1.05rem + 1.5vw, 2.2rem); line-height: 1.3; letter-spacing: -0.005em; font-feature-settings: "palt"; word-break: auto-phrase; }
+  .intro { margin-top: 1.1rem; max-width: 40em; }
+  p, dd { text-wrap: pretty; }
+  html[lang="ja"] p, html[lang="ja"] dd { line-break: strict; }
+  h3 { font-size: 1.0625rem; font-weight: 750; font-stretch: 108%; line-height: 1.3; letter-spacing: -0.005em; }
+  .small { font-size: 0.9rem; color: var(--graphite); }
+
+  /* how it works */
+  .frames { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(1rem, 2.5vw, 2rem); margin-top: 2.5rem; }
+  .frame-view { position: relative; aspect-ratio: 1; background: var(--surface); box-shadow: 0 0 0 1px var(--rule-strong); }
+  .frame-sym { width: 100%; height: 100%; }
+  .frame-sym svg { display: block; width: 100%; height: 100%; }
+  .frame-disc {
+    /* --near / --far: the centre of a finder measured from the near and the far edge of the rendered symbol. */
+    --near: calc(7.5 / var(--n, 61) * 100%);
+    --far: calc(100% - 7.5 / var(--n, 61) * 100%);
+    position: absolute;
+    width: calc(12.869 / var(--n, 61) * 100%);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    translate: -50% -50%;
+    background: var(--disc);
+  }
+  [data-corner="tl"] > .frame-view > .frame-disc { left: var(--near); top: var(--near); }
+  [data-corner="tr"] > .frame-view > .frame-disc { left: var(--far); top: var(--near); }
+  [data-corner="bl"] > .frame-view > .frame-disc { left: var(--near); top: var(--far); }
+  [data-corner="br"] > .frame-view > .frame-disc { left: var(--far); top: var(--far); }
+  .frames figcaption { margin-top: 0.7rem; font-size: 0.875rem; line-height: 1.4; }
+  .frames figcaption b { font-weight: 650; }
+  .frames figcaption code { display: block; margin-top: 0.2rem; font-size: 0.78rem; font-stretch: 75%; overflow-wrap: anywhere; color: var(--graphite); }
+  .frames-empty { margin-top: 2.5rem; padding: 1.25rem; background: var(--surface); box-shadow: 0 0 0 1px var(--rule-strong); max-width: 40em; }
+  .frames-empty[hidden] { display: none; }
+  .reasons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.5rem, 3.5vw, 3rem); margin-top: clamp(2.5rem, 5vw, 3.75rem); }
+  .reasons p { margin-top: 0.55rem; }
+  .after { margin-top: 2rem; }
+
+  /* use */
+  .use { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 4vw, 3.5rem); margin-top: 2.5rem; align-items: start; }
+  .use > div > * + * { margin-top: 1rem; }
+  .use > div > h3 + * { margin-top: 0.8rem; }
+  .cycles { display: grid; grid-template-columns: repeat(4, max-content); gap: 0.75rem clamp(1rem, 3vw, 2rem); margin-top: 1rem; }
+  .cycle { display: grid; gap: 0.45rem; font-size: 0.8125rem; color: var(--graphite); }
+  .cycle-grid {
+    display: grid;
+    grid-template: repeat(2, 1.9rem) / repeat(2, 1.9rem);
+    gap: 3px;
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .cycle-grid span { display: grid; place-items: center; background: var(--surface); box-shadow: 0 0 0 1px var(--rule-strong); }
+  .api { display: grid; gap: 0.9rem; }
+  .api dt { font-family: var(--mono); font-stretch: 80%; font-size: 0.8125rem; font-weight: 600; overflow-wrap: anywhere; }
+  .api dd { margin-top: 0.15rem; font-size: 0.95rem; }
+  p code, dd code, li code, td code { font-size: 0.82em; background: var(--tint); padding: 0.1em 0.35em; }
+
+  /* limits */
+  .limits { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: clamp(2rem, 5vw, 4.5rem); margin-top: 2.5rem; align-items: start; }
+  .limits-text > * + * { margin-top: 1.5rem; }
+  .limits-text p { margin-top: 0.55rem; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+  caption { text-align: left; font-size: 1.0625rem; font-weight: 750; font-stretch: 108%; padding-bottom: 0.8rem; }
+  th, td { padding: 0.6rem 0.75rem 0.6rem 0; text-align: left; vertical-align: middle; font-weight: 400; }
+  thead th { font-size: 0.8125rem; font-weight: 600; color: var(--graphite); border-bottom: 2px solid var(--ink); line-height: 1.3; vertical-align: bottom; }
+  tbody th { font-weight: 600; white-space: nowrap; }
+  tbody tr + tr > * { border-top: 1px solid var(--rule-strong); }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bar { display: flex; align-items: center; gap: 0.75rem; }
+  .bar-track { flex: 1; height: 0.7rem; background: var(--tint); min-width: 3rem; }
+  .bar-fill { display: block; height: 100%; width: calc(var(--v) / 96 * 100%); background: var(--ink); }
+  .table-note { margin-top: 1rem; }
+
+  /* footer */
+  .foot {
+    padding-block: 2rem 3rem;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.75rem 2rem;
+    font-size: 0.9rem;
+  }
+  .foot ul { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; font-weight: 600; }
+
+  @media (max-width: 62rem) {
+    /* One column: the code comes right after the two paragraphs that explain it, the install line after the code. */
+    .hero { grid-template-columns: minmax(0, 1fr); padding-top: clamp(1.25rem, 5vw, 2.5rem); }
+    .hero-copy { display: contents; }
+    .rig { order: 1; max-width: min(100%, 37rem); margin: 1.25rem 0 0; }
+    .install { order: 2; }
+    .use, .limits { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 50rem) {
+    .frames { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .reasons { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 30rem) {
+    body { font-size: 1rem; }
+    .top-links { gap: 0.8rem; }
+    .cycles { grid-template-columns: repeat(2, max-content); }
+    th, td { padding-right: 0.5rem; }
+    .bar-track { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .finder.is-covered { animation: none; }
+  }
+  @media print {
+    .top-links, .code .pill, .meta .pill { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="wrap top">
+  <span class="brand">quad-qr</span>
+  <nav class="top-links">
+    <a href="https://www.npmjs.com/package/@kawaz/quad-qr">npm</a>
+    <a href="https://github.com/kawaz/quad-qr">GitHub</a>
+    <div class="lang-switch" role="group" data-label-en="Language" data-label-ja="言語">
+      <button class="pill" type="button" data-set-lang="en" lang="en" data-always aria-pressed="true">English</button>
+      <button class="pill" type="button" data-set-lang="ja" lang="ja" data-always aria-pressed="false">日本語</button>
+    </div>
+  </nav>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <div class="hero-copy">
+      <h1>
+        <span lang="en"><span class="line">One QR code,</span> <span class="line">four contents.</span></span>
+        <span lang="ja"><span class="line">1 つの QR コードに、</span><span class="line">4 つの内容。</span></span>
+      </h1>
+      <p class="lede" lang="en">quad-qr generates QR codes with a finder pattern in all four corners. Cover one corner with a fingertip, and a phone camera reads the content assigned to that corner.</p>
+      <p class="lede" lang="ja">quad-qr は、4 隅すべてに位置検出パターン (finder) を置いた QR コードを作ります。隅を 1 つ指先で隠すと、スマホのカメラはその隅に割り当てた内容を読みます。</p>
+      <p class="try" lang="en">Try it on this one: point a phone camera at the code and put a fingertip on a corner. To cover a corner on screen instead, press it. The four contents are yours to edit.</p>
+      <p class="try" lang="ja">この QR コードで試せます。スマホのカメラを向けて、隅を 1 つ指先で隠してください。画面の上で隠すには、隅を押します。4 つの内容は書き換えられます。</p>
+      <div class="install code has-copy">
+        <pre id="install-code">npm install @kawaz/quad-qr</pre>
+        <button class="pill" type="button" data-copy="install-code">
+          <span class="idle"><span lang="en">Copy</span><span lang="ja">コピー</span></span>
+          <span class="done"><span lang="en">Copied</span><span lang="ja">コピーしました</span></span>
+          <span class="failed"><span lang="en">Select and copy</span><span lang="ja">選択してコピー</span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="rig">
+      <div class="rig-grid" id="rig">
+        <div class="slot" data-corner="tl">
+          <div class="slot-head">
+            <button class="pill" type="button" data-cover="tl" aria-pressed="false"><span class="glyph" aria-hidden="true"></span><span lang="en">Cover top-left</span><span lang="ja">左上を隠す</span></button>
+          </div>
+          <input type="text" data-content="tl" value="https://claude.ai" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+            data-label-en="Content read when top-left is covered" data-label-ja="左上を隠したときに読める内容">
+        </div>
+        <div class="slot" data-corner="tr">
+          <div class="slot-head">
+            <button class="pill" type="button" data-cover="tr" aria-pressed="false"><span class="glyph" aria-hidden="true"></span><span lang="en">Cover top-right</span><span lang="ja">右上を隠す</span></button>
+          </div>
+          <input type="text" data-content="tr" value="https://openai.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+            data-label-en="Content read when top-right is covered" data-label-ja="右上を隠したときに読める内容">
+        </div>
+
+        <div class="stage" id="stage">
+          <div id="symbol"></div>
+          <div class="finder" data-corner="tl" data-cover="tl"></div>
+          <div class="finder" data-corner="tr" data-cover="tr"></div>
+          <div class="finder" data-corner="bl" data-cover="bl"></div>
+          <div class="finder" data-corner="br" data-cover="br"></div>
+          <div class="stage-message" id="too-long" hidden>
+            <p class="stage-title"><span lang="en">Too long to fit</span><span lang="ja">長すぎて入りません</span></p>
+            <p lang="en">Shorten the contents. Four contents of the same length fit up to about 37 bytes each; a longer one needs the others to be shorter.</p>
+            <p lang="ja">内容を短くしてください。4 つとも同じ長さなら、入るのは 1 つ 37 byte 前後までです。1 つを長くするには、ほかを短くします。</p>
+            <ul class="byte-list" id="byte-list"></ul>
+          </div>
+          <noscript>
+            <div class="stage-message">
+              <p class="stage-title"><span lang="en">The code is drawn by JavaScript</span><span lang="ja">QR コードは JavaScript で描きます</span></p>
+              <p lang="en">Turn JavaScript on to generate the code here, or run <code>npx @kawaz/quad-qr</code> in a terminal.</p>
+              <p lang="ja">JavaScript を有効にするとここに生成されます。端末で <code>npx @kawaz/quad-qr</code> を実行しても作れます。</p>
+            </div>
+          </noscript>
+        </div>
+
+        <div class="slot" data-corner="bl">
+          <div class="slot-head">
+            <button class="pill" type="button" data-cover="bl" aria-pressed="false"><span class="glyph" aria-hidden="true"></span><span lang="en">Cover bottom-left</span><span lang="ja">左下を隠す</span></button>
+          </div>
+          <input type="text" data-content="bl" value="https://gemini.google.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+            data-label-en="Content read when bottom-left is covered" data-label-ja="左下を隠したときに読める内容">
+        </div>
+        <div class="slot" data-corner="br">
+          <div class="slot-head">
+            <button class="pill" type="button" data-cover="br" aria-pressed="false"><span class="glyph" aria-hidden="true"></span><span lang="en">Cover bottom-right</span><span lang="ja">右下を隠す</span></button>
+          </div>
+          <input type="text" data-content="br" value="https://x.com" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+            data-label-en="Content read when bottom-right is covered" data-label-ja="右下を隠したときに読める内容">
+        </div>
+
+        <div class="meta">
+          <output id="meta">
+            <span lang="en">QR version <span data-fill="qrVersion"></span>, margin <span data-fill="margin"></span>, mask <span data-fill="mask"></span></span>
+            <span lang="ja">QR version <span data-fill="qrVersion"></span>、margin <span data-fill="margin"></span>、mask <span data-fill="mask"></span></span>
+          </output>
+          <button class="pill" type="button" id="save-svg" disabled><span lang="en">Save as SVG</span><span lang="ja">SVG で保存</span></button>
+        </div>
+      </div>
+      <p class="vh" id="live" aria-live="polite"></p>
+    </div>
+  </div>
+
+  <section class="section band" aria-labelledby="how-title">
+  <div class="wrap">
+    <h2 class="title" id="how-title">
+      <span lang="en">Why one pattern reads four ways</span>
+      <span lang="ja">1 つの模様が 4 通りに読める仕組み</span>
+    </h2>
+    <p class="intro" lang="en">Here is the code above with each corner covered in turn. A reader takes the covered corner as the bottom-right, the one corner where a standard QR code has no finder, so it reads each of the four a quarter turn apart.</p>
+    <p class="intro" lang="ja">上の QR コードの隅を 1 つずつ隠した 4 通りです。リーダーは隠した隅を右下とみなします。標準の QR コードで finder が無い、ただ 1 つの隅です。そのため 4 通りを、90° ずつ違う向きで読みます。</p>
+
+    <div class="frames" id="frames">
+      <figure data-corner="tl">
+        <div class="frame-view"><div class="frame-sym"></div><div class="frame-disc"></div></div>
+        <figcaption><span class="glyph" aria-hidden="true"></span> <b lang="en">top-left covered</b><b lang="ja">左上を隠したとき</b><code></code></figcaption>
+      </figure>
+      <figure data-corner="tr">
+        <div class="frame-view"><div class="frame-sym"></div><div class="frame-disc"></div></div>
+        <figcaption><span class="glyph" aria-hidden="true"></span> <b lang="en">top-right covered</b><b lang="ja">右上を隠したとき</b><code></code></figcaption>
+      </figure>
+      <figure data-corner="bl">
+        <div class="frame-view"><div class="frame-sym"></div><div class="frame-disc"></div></div>
+        <figcaption><span class="glyph" aria-hidden="true"></span> <b lang="en">bottom-left covered</b><b lang="ja">左下を隠したとき</b><code></code></figcaption>
+      </figure>
+      <figure data-corner="br">
+        <div class="frame-view"><div class="frame-sym"></div><div class="frame-disc"></div></div>
+        <figcaption><span class="glyph" aria-hidden="true"></span> <b lang="en">bottom-right covered</b><b lang="ja">右下を隠したとき</b><code></code></figcaption>
+      </figure>
+    </div>
+    <div class="frames-empty" id="frames-empty" hidden>
+      <p lang="en">The four covered codes appear here once the contents above fit.</p>
+      <p lang="ja">上の内容が入る長さになると、ここに 4 通りを表示します。</p>
+    </div>
+
+    <div class="reasons">
+      <div>
+        <h3><span lang="en">The covered corner sets the orientation</span><span lang="ja">隠した隅が向きを決める</span></h3>
+        <p lang="en">A standard QR code has finders in three corners, and a reader takes the corner without one as the bottom-right. quad-qr puts a finder in every corner, so the one you cover decides which way up the code is read.</p>
+        <p lang="ja">標準の QR コードは 3 つの隅に finder があり、リーダーは finder の無い隅を右下として読みます。quad-qr は 4 隅すべてに finder を置くので、どの隅を隠すかで読む向きが決まります。</p>
+      </div>
+      <div>
+        <h3><span lang="en">Four orientations, solved as one</span><span lang="ja">4 つの向きをまとめて解く</span></h3>
+        <p lang="en">Each quarter turn of the same pattern has to decode as a valid QR code with its own content. The requirements of the four orientations form one linear system over GF(2), solved once with a single mask shared by all four.</p>
+        <p lang="ja">同じ模様を 90° ずつ回した 4 つの向きが、それぞれ別の内容を持つ正しい QR コードとして読める必要があります。4 つの向きの条件を GF(2) 上の 1 つの連立一次方程式にまとめ、4 つの向きで共通の mask を 1 つ使って一度に解きます。</p>
+      </div>
+      <div>
+        <h3><span lang="en">Error correction takes what the finger hides</span><span lang="ja">指の下は誤り訂正に任せる</span></h3>
+        <p lang="en">Skin, shadow, black: what shows under a finger is unknown, so nothing is assumed about it. Every codeword touched by a disc of about 12.9 modules around the finder is left to Reed-Solomon error correction.</p>
+        <p lang="ja">指の下に何が写るか (肌、影、黒) は分からないので、値を仮定しません。finder を中心とする直径約 12.9 module の円に触れる codeword は、すべて Reed-Solomon の誤り訂正に任せます。</p>
+      </div>
+    </div>
+    <p class="after" lang="en">The reasons behind each fixed choice are written down in <a href="https://github.com/kawaz/quad-qr/blob/main/docs/DESIGN.md">DESIGN.md</a>.</p>
+    <p class="after" lang="ja">固定した選択それぞれの理由は <a href="https://github.com/kawaz/quad-qr/blob/main/docs/DESIGN.md">DESIGN.md</a> に書いてあります。</p>
+  </div>
+  </section>
+
+  <section class="section" aria-labelledby="use-title">
+  <div class="wrap">
+    <h2 class="title" id="use-title">
+      <span lang="en">Generate your own</span>
+      <span lang="ja">自分の QR コードを作る</span>
+    </h2>
+    <p class="intro" lang="en">Both examples follow the four contents you typed at the top of the page.</p>
+    <p class="intro" lang="ja">どちらの例も、ページの先頭で入力した 4 つの内容に合わせて変わります。</p>
+
+    <div class="use">
+      <div>
+        <h3><span lang="en">Command line</span><span lang="ja">コマンドライン</span></h3>
+        <div class="code has-copy">
+          <pre id="cli-code"></pre>
+          <button class="pill" type="button" data-copy="cli-code">
+            <span class="idle"><span lang="en">Copy</span><span lang="ja">コピー</span></span>
+            <span class="done"><span lang="en">Copied</span><span lang="ja">コピーしました</span></span>
+            <span class="failed"><span lang="en">Select and copy</span><span lang="ja">選択してコピー</span></span>
+          </button>
+        </div>
+        <p lang="en">Without <code>--format</code> the code is drawn in the terminal with Unicode half blocks; <code>svg</code> and <code>json</code> are the other formats. <code>--qr-version</code> fixes the QR version from 5 to 9 instead of picking the smallest that fits.</p>
+        <p lang="ja"><code>--format</code> を付けなければ、Unicode の半ブロックで端末に描きます。ほかに <code>svg</code> と <code>json</code> を選べます。<code>--qr-version</code> を付けると、入る最小の version を選ぶ代わりに QR の version を 5〜9 のどれかに固定します。</p>
+        <p lang="en">Pass 1 to 4 contents. They go to the corners in reading order (top-left, top-right, bottom-left, bottom-right), and fewer than four repeat:</p>
+        <p lang="ja">内容は 1〜4 個渡します。読む順 (左上、右上、左下、右下) に隅へ割り当て、4 個より少ないときは繰り返します。</p>
+        <div class="cycles">
+          <figure class="cycle">
+            <div class="cycle-grid" role="img" data-label-en="A in all four corners" data-label-ja="4 隅とも A"><span>A</span><span>A</span><span>A</span><span>A</span></div>
+            <figcaption><code>A</code></figcaption>
+          </figure>
+          <figure class="cycle">
+            <div class="cycle-grid" role="img" data-label-en="Top-left A, top-right B, bottom-left A, bottom-right B" data-label-ja="左上 A、右上 B、左下 A、右下 B"><span>A</span><span>B</span><span>A</span><span>B</span></div>
+            <figcaption><code>A B</code></figcaption>
+          </figure>
+          <figure class="cycle">
+            <div class="cycle-grid" role="img" data-label-en="Top-left A, top-right B, bottom-left C, bottom-right A" data-label-ja="左上 A、右上 B、左下 C、右下 A"><span>A</span><span>B</span><span>C</span><span>A</span></div>
+            <figcaption><code>A B C</code></figcaption>
+          </figure>
+          <figure class="cycle">
+            <div class="cycle-grid" role="img" data-label-en="Top-left A, top-right B, bottom-left C, bottom-right D" data-label-ja="左上 A、右上 B、左下 C、右下 D"><span>A</span><span>B</span><span>C</span><span>D</span></div>
+            <figcaption><code>A B C D</code></figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <div>
+        <h3><span lang="en">Library</span><span lang="ja">ライブラリ</span></h3>
+        <div class="code has-copy">
+          <pre id="lib-code"></pre>
+          <button class="pill" type="button" data-copy="lib-code">
+            <span class="idle"><span lang="en">Copy</span><span lang="ja">コピー</span></span>
+            <span class="done"><span lang="en">Copied</span><span lang="ja">コピーしました</span></span>
+            <span class="failed"><span lang="en">Select and copy</span><span lang="ja">選択してコピー</span></span>
+          </button>
+        </div>
+        <p lang="en">Pure TypeScript, shipped as ESM with type declarations and no runtime dependency. It runs in Node, Bun, and the browser: the code at the top of this page is generated here by the package itself.</p>
+        <p lang="ja">TypeScript だけで書かれ、型宣言付きの ESM として配布しています。実行時の依存はありません。Node、Bun、ブラウザで動きます。このページの先頭の QR コードも、パッケージ自身がここで生成しています。</p>
+        <dl class="api">
+          <div>
+            <dt>generate(contents, { qrVersion? })</dt>
+            <dd lang="en">Takes 1 to 4 strings, or one string per corner. Returns <code>{ ok: true, value }</code>, or <code>{ ok: false, error }</code> when the contents do not fit.</dd>
+            <dd lang="ja">1〜4 個の文字列か、隅ごとに 1 つの文字列を受けます。返り値は <code>{ ok: true, value }</code>、内容が入りきらないときは <code>{ ok: false, error }</code> です。</dd>
+          </div>
+          <div>
+            <dt>toSvg(matrix, { scale?, padding? })</dt>
+            <dd lang="en">Renders an SVG string: 8 px per module with 4 modules of padding unless told otherwise.</dd>
+            <dd lang="ja">SVG の文字列を返します。既定は 1 module 8 px、外側の余白 4 module です。</dd>
+          </div>
+          <div>
+            <dt>toText(matrix, { padding? })</dt>
+            <dd lang="en">Renders Unicode half blocks for a terminal with a light background.</dd>
+            <dd lang="ja">明るい背景の端末に向けて、Unicode の半ブロックで描いた文字列を返します。</dd>
+          </div>
+        </dl>
+        <p lang="en">The <a href="https://github.com/kawaz/quad-qr#readme">README</a> covers every option and the shape of <code>value</code>.</p>
+        <p lang="ja">すべてのオプションと <code>value</code> の中身は <a href="https://github.com/kawaz/quad-qr/blob/main/README-ja.md">README</a> にあります。</p>
+      </div>
+    </div>
+  </div>
+  </section>
+
+  <section class="section band" aria-labelledby="limits-title">
+  <div class="wrap">
+    <h2 class="title" id="limits-title">
+      <span lang="en">Limits worth knowing first</span>
+      <span lang="ja">先に知っておきたい制約</span>
+    </h2>
+    <div class="limits">
+      <div class="limits-text">
+        <div>
+          <h3><span lang="en">It holds short strings</span><span lang="ja">入るのは短い文字列</span></h3>
+          <p lang="en">quad-qr is made for everyday URLs. The four contents share one pattern, so what fits depends on all four together. At the same length, just under 30 bytes each keeps the full reader margin, and about 37 bytes each is the most that fits. One content can be longer when the others are shorter. Type yours into the code at the top to see whether they fit.</p>
+          <p lang="ja">ふだん使う URL くらいの長さを想定しています。4 つの内容は 1 つの模様を分け合うので、入るかどうかは 4 つの組み合わせで決まります。4 つとも同じ長さなら、1 つ 30 byte 弱までは読み取りの余裕 (margin) を最大に保て、37 byte 前後が上限です。ほかの内容が短ければ、1 つはもっと長くできます。ページ先頭の QR コードに入力すると、入るかどうかを確かめられます。</p>
+        </div>
+        <div>
+          <h3><span lang="en">The encoding is fixed</span><span lang="ja">符号化の設定は固定</span></h3>
+          <p lang="en">Contents are stored as UTF-8 in byte mode at error correction level L, in QR versions 5 to 9. Only the QR version and the rendering size are options.</p>
+          <p lang="ja">内容は UTF-8 の byte モード、誤り訂正レベル L、QR version 5〜9 で格納します。選べるのは QR の version と描画の大きさだけです。</p>
+        </div>
+      </div>
+
+      <div>
+        <table>
+          <caption><span lang="en">Results from four readers</span><span lang="ja">4 つのリーダーでの読み取り結果</span></caption>
+          <thead>
+            <tr>
+              <th scope="col"><span lang="en">Reader</span><span lang="ja">リーダー</span></th>
+              <th scope="col"><span lang="en">Cover centred on the finder</span><span lang="ja">覆いが finder の真上</span></th>
+              <th scope="col"><span lang="en">Cover 1 module off centre</span><span lang="ja">覆いが 1 module ずれた位置</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">OpenCV (Aruco)</th>
+              <td class="num">20 / 20</td>
+              <td class="num"><div class="bar"><span>96 / 96</span><span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--v:96"></span></span></div></td>
+            </tr>
+            <tr>
+              <th scope="row">zxing-cpp</th>
+              <td class="num">20 / 20</td>
+              <td class="num"><div class="bar"><span>93 / 96</span><span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--v:93"></span></span></div></td>
+            </tr>
+            <tr>
+              <th scope="row">OpenCV (classic)</th>
+              <td class="num">20 / 20</td>
+              <td class="num"><div class="bar"><span>71 / 96</span><span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--v:71"></span></span></div></td>
+            </tr>
+            <tr>
+              <th scope="row">zbar</th>
+              <td class="num">16 / 20</td>
+              <td class="num"><div class="bar"><span>68 / 96</span><span class="bar-track" aria-hidden="true"><span class="bar-fill" style="--v:68"></span></span></div></td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="small table-note" lang="en">Rendered images given straight to each reader library, not photographs taken through a camera. The code holds <code>https://claude.ai</code>, <code>https://openai.com</code>, <code>https://gemini.google.com</code>, and <code>https://x.com</code> at QR version 9, with one corner hidden under a painted disc. Centred: 5 fills (white, skin, black, red, noise) on each of 4 corners. Off centre: 3 fills (skin, black, noise) in 8 directions on each of 4 corners. The repository's <code>scripts/verify.ts</code> reproduces the numbers.</p>
+        <p class="small table-note" lang="ja">カメラで撮った写真ではなく、描画した画像を各リーダーのライブラリに直接渡した結果です。QR コードの内容は <code>https://claude.ai</code>、<code>https://openai.com</code>、<code>https://gemini.google.com</code>、<code>https://x.com</code> (QR version 9) で、隅を 1 つ、塗りつぶした円で隠しています。真上: 塗り 5 種 (白、肌、黒、赤、ノイズ) を 4 隅それぞれに。ずれた位置: 塗り 3 種 (肌、黒、ノイズ) を 8 方向、4 隅それぞれに。リポジトリの <code>scripts/verify.ts</code> で同じ数字を再現できます。</p>
+      </div>
+    </div>
+  </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <div class="foot">
+    <p>MIT License, Yoshiaki Kawazu (<a href="https://github.com/kawaz">@kawaz</a>)</p>
+    <ul>
+      <li><a href="https://www.npmjs.com/package/@kawaz/quad-qr">npm</a></li>
+      <li><a href="https://github.com/kawaz/quad-qr">GitHub</a></li>
+      <li><a href="https://github.com/kawaz/quad-qr/blob/main/docs/DESIGN.md">DESIGN.md</a></li>
+    </ul>
+  </div>
+</footer>
+
+<!--
+  @kawaz/quad-qr itself, as an ES module. It is inlined (and loaded through a Blob URL below) so that this one file
+  also works when opened straight from disk, where browsers refuse to import a neighbouring .js module.
+  To update it, replace the content of this element with the output of:
+    bun build src/index.ts --minify --format esm
+-->
+<script type="text/plain" id="quad-qr-lib">/*__QUAD_QR_LIB__*/</script>
+
+<script type="module">
+  const root = document.documentElement;
+  const $ = (selector, scope = document) => scope.querySelector(selector);
+  const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
+
+  // ---------- language ----------
+  const TITLES = {
+    en: "quad-qr: one QR code, four contents",
+    ja: "quad-qr: 1 つの QR コードに、4 つの内容",
+  };
+  const CORNER_NAMES = {
+    en: { tl: "top-left", tr: "top-right", bl: "bottom-left", br: "bottom-right" },
+    ja: { tl: "左上", tr: "右上", bl: "左下", br: "右下" },
+  };
+  const LIVE = {
+    en: {
+      covered: (corner, content) => `${corner} covered. The camera reads: ${content}`,
+      uncovered: () => "No corner covered.",
+      tooLong: () => "The contents are too long to fit. Shorten them.",
+      fits: () => "The contents fit again.",
+    },
+    ja: {
+      covered: (corner, content) => `${corner}を隠しています。カメラが読む内容: ${content}`,
+      uncovered: () => "どの隅も隠していません。",
+      tooLong: () => "内容が長すぎて入りません。短くしてください。",
+      fits: () => "内容が入る長さになりました。",
+    },
+  };
+  const lang = () => (root.lang === "ja" ? "ja" : "en");
+
+  function applyLang(next) {
+    root.lang = next;
+    document.title = TITLES[next];
+    for (const button of $$("[data-set-lang]")) button.setAttribute("aria-pressed", String(button.dataset.setLang === next));
+    for (const el of $$("[data-label-en]")) el.setAttribute("aria-label", next === "ja" ? el.dataset.labelJa : el.dataset.labelEn);
+  }
+  for (const button of $$("[data-set-lang]")) {
+    button.addEventListener("click", () => {
+      applyLang(button.dataset.setLang);
+      const url = new URL(location.href);
+      url.searchParams.set("lang", button.dataset.setLang);
+      // A page opened from disk may refuse to rewrite its URL; the language still switches, only the address stays.
+      try { history.replaceState(null, "", url); } catch { /* keep the address as it is */ }
+    });
+  }
+  applyLang(lang());
+
+  // ---------- copy buttons ----------
+  for (const button of $$("[data-copy]")) {
+    button.addEventListener("click", async () => {
+      const source = document.getElementById(button.dataset.copy);
+      let state = "done";
+      try {
+        await navigator.clipboard.writeText(source.textContent);
+      } catch {
+        // No clipboard access (an insecure context, or permission refused): select the text so Ctrl/Cmd+C works.
+        getSelection().selectAllChildren(source);
+        state = "failed";
+      }
+      button.dataset.state = state;
+      setTimeout(() => { delete button.dataset.state; }, 2000);
+    });
+  }
+
+  // ---------- the library ----------
+  const libraryUrl = URL.createObjectURL(new Blob([$("#quad-qr-lib").textContent], { type: "text/javascript" }));
+  const { CORNERS, generate, toSvg } = await import(libraryUrl);
+  URL.revokeObjectURL(libraryUrl);
+
+  const rig = $("#rig");
+  const inputs = Object.fromEntries(CORNERS.map((corner) => [corner, $(`[data-content="${corner}"]`)]));
+  const state = { covered: null, symbol: null, tooLong: false };
+
+  const byteLength = (text) => new TextEncoder().encode(text).length;
+  const contents = () => Object.fromEntries(CORNERS.map((corner) => [corner, inputs[corner].value]));
+
+  function regenerate() {
+    const result = generate(contents());
+    state.symbol = result.ok ? result.value : null;
+    if (!result.ok) state.covered = null;
+    if (state.tooLong === result.ok) $("#live").textContent = result.ok ? LIVE[lang()].fits() : LIVE[lang()].tooLong();
+    state.tooLong = !result.ok;
+    draw();
+    drawFrames();
+    drawExamples();
+  }
+
+  function draw() {
+    const symbol = state.symbol;
+    $("#too-long").hidden = symbol !== null;
+    $("#symbol").hidden = symbol === null;
+    $("#save-svg").disabled = symbol === null;
+    $("#meta").hidden = symbol === null;
+    if (symbol === null) {
+      const list = $("#byte-list");
+      list.replaceChildren(
+        ...CORNERS.map((corner) => {
+          const li = document.createElement("li");
+          li.dataset.corner = corner;
+          const glyph = document.createElement("span");
+          glyph.className = "glyph";
+          glyph.setAttribute("aria-hidden", "true");
+          const names = ["en", "ja"].map((l) => {
+            const b = document.createElement("b");
+            b.lang = l;
+            b.textContent = CORNER_NAMES[l][corner];
+            return b;
+          });
+          const count = byteLength(inputs[corner].value);
+          const sizes = [["en", count === 1 ? "byte" : "bytes"], ["ja", "byte"]].map(([l, unit]) => {
+            const n = document.createElement("span");
+            n.className = "n";
+            n.lang = l;
+            n.textContent = `${count} ${unit}`;
+            return n;
+          });
+          li.append(glyph, ...names, ...sizes);
+          return li;
+        }),
+      );
+    } else {
+      // toSvg() returns markup built from the matrix alone, never from the typed contents.
+      $("#symbol").innerHTML = toSvg(symbol.matrix);
+      rig.style.setProperty("--n", String(symbol.matrix.size + 8));
+      for (const key of ["qrVersion", "margin", "mask"]) {
+        for (const el of $$(`[data-fill="${key}"]`)) el.textContent = String(symbol[key]);
+      }
+    }
+    drawCover();
+  }
+
+  function drawCover() {
+    for (const el of $$(".finder")) {
+      el.hidden = state.symbol === null;
+      el.classList.toggle("is-covered", el.dataset.corner === state.covered);
+    }
+    for (const slot of $$(".slot")) slot.classList.toggle("is-covered", slot.dataset.corner === state.covered);
+    for (const button of $$("button[data-cover]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.cover === state.covered));
+      button.disabled = state.symbol === null;
+    }
+  }
+
+  function announce() {
+    const l = lang();
+    $("#live").textContent =
+      state.covered === null ? LIVE[l].uncovered() : LIVE[l].covered(CORNER_NAMES[l][state.covered], inputs[state.covered].value);
+  }
+
+  // The four figures of "Why one pattern reads four ways": the symbol with each corner covered in turn, as it sits on the page.
+  function drawFrames() {
+    const symbol = state.symbol;
+    $("#frames").hidden = symbol === null;
+    $("#frames-empty").hidden = symbol !== null;
+    if (symbol === null) return;
+    for (const figure of $$("#frames figure")) {
+      const corner = figure.dataset.corner;
+      $(".frame-sym", figure).innerHTML = toSvg(symbol.corners[corner].covered);
+      $(".frame-view", figure).style.setProperty("--n", String(symbol.matrix.size + 8));
+      $("code", figure).textContent = symbol.corners[corner].content;
+    }
+  }
+
+  // ---------- examples that follow the typed contents ----------
+  const shellWord = (text) => (/^[A-Za-z0-9_\/:=.,@%+-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`);
+
+  /** The shortest argument list that the CLI's cyclic assignment expands back to these four contents. */
+  function cliArguments(byCorner) {
+    const [a, b, c, d] = CORNERS.map((corner) => byCorner[corner]);
+    if (a === b && a === c && a === d) return [a];
+    if (a === c && b === d) return [a, b];
+    if (a === d) return [a, b, c];
+    return [a, b, c, d];
+  }
+
+  function span(className, text) {
+    const el = document.createElement("span");
+    el.className = className;
+    el.textContent = text;
+    return el;
+  }
+
+  function drawExamples() {
+    const byCorner = contents();
+    const args = cliArguments(byCorner);
+    const words = args.map(shellWord);
+    // The CLI takes "--" before contents that start with "-".
+    if (args.some((text) => text.startsWith("-"))) words.unshift("--");
+    const command = "npx @kawaz/quad-qr --format svg";
+    $("#cli-code").textContent =
+      words.length === 1 ? `${command} ${words[0]} > quad.svg` : `${command} \\\n${words.map((word) => `  ${word}`).join(" \\\n")} > quad.svg`;
+
+    const lines = [
+      'import { generate, toSvg } from "@kawaz/quad-qr";\n\n',
+      span("tok-dim", "// what the camera reads when each corner is covered\n"),
+      "const r = generate({\n",
+      ...CORNERS.flatMap((corner) => [
+        "  ",
+        span(`tok-${corner}`, corner),
+        ": ",
+        span(`tok-${corner}`, JSON.stringify(byCorner[corner])),
+        ",\n",
+      ]),
+      "});\n",
+      "if (!r.ok) throw new Error(r.error.message);\n\n",
+      "const svg = toSvg(r.value.matrix);",
+    ];
+    $("#lib-code").replaceChildren(...lines);
+  }
+
+  // ---------- events ----------
+  for (const el of $$("[data-cover]")) {
+    el.addEventListener("click", () => {
+      if (state.symbol === null) return;
+      state.covered = state.covered === el.dataset.cover ? null : el.dataset.cover;
+      drawCover();
+      announce();
+    });
+  }
+  for (const corner of CORNERS) inputs[corner].addEventListener("input", regenerate);
+
+  $("#save-svg").addEventListener("click", () => {
+    if (state.symbol === null) return;
+    const url = URL.createObjectURL(new Blob([toSvg(state.symbol.matrix)], { type: "image/svg+xml" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "quad.svg";
+    link.click();
+    // The download starts after this handler returns and has no completion event, so the URL is released a moment later.
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  });
+
+  regenerate();
+</script>
+</body>
+</html>
